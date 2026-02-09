@@ -37,11 +37,11 @@ class SRecurrent(nn.Module):
                     #upper triangular elements are zero
         return A
     
-    def discretize(self, dt):
+    def discretize_zero_order_hold(self, dt):
         # get dimensions
         N = self.d_state
         device = self.A.device
-        I = torch.eye(N, device=device)
+        I = torch.eye(N, device=device) # Identity matrix
         
         dt_scalar = dt.mean() if dt.dim() > 0 else dt #scalar for stability
         #multiply A by dt and compute matrix exponential for A_bar
@@ -55,12 +55,43 @@ class SRecurrent(nn.Module):
         B_bar = B_bar * dt_scalar #scale by dt
         return A_bar, B_bar
     
+    def discretize_bilinear(self, dt):
+        # get dimensions
+        N = self.d_state
+        device = self.A.device
+        I = torch.eye(N, device=device) # Identity matrix
+        dt_scalar = dt.mean() if dt.dim() > 0 else dt #scalar for stability
+        
+        half_dt_A = (dt_scalar * self.A) / 2 #(Δ/2)·A
+        #Ā = (I - (Δ/2)·A)⁻¹·(I + (Δ/2)·A)
+        #we solve the linear system (I - Δ/2·A)·Ā = (I + Δ/2·A) instead of directly computing the inverse
+        A_bar = torch.linalg.solve(I - half_dt_A, I + half_dt_A)
+        
+        dt_B = dt_scalar * self.B #Δ·B
+        #B̄ = (I - (Δ/2)·A)⁻¹·Δ·B
+        B_bar = torch.linalg.solve(I - half_dt_A, dt_B) # (I - Δ/2·A)·B̄ = Δ·B
+        return A_bar, B_bar
+    
     def forward ( self , u):
     # Input : (B, L, H) - batch , sequence length , features
+        batch_size, seq_len, _ = u.shape
+        device = u.device
+        dt = torch.exp(self.log_dt) # (d_model)
+        A_bar, B_bar = self.discretize_bilinear(dt)
     # Process using recurrent formulation :
-    # Initialize x_0 = 0
+    # Initialize x_0 = 0 hidden state
+        x = torch.zeros(batch_size, self.d_state, device=torch.device)
+        outputs = []
     # for k in range (L):
+        for k in range(seq_len):
+            # Get input at time k
+            u_k = u[:, k, :]  # (B, d_model)            
     # x_k = A_bar @ x_{k -1} + B_bar @ u_k
     # y_k = C @ x_k + D @ u_k
     # Return : (B, L, H)
-        pass
+            x = A_bar @ x + B_bar @ u_k
+            y_k = self.C @ x + self.D * u_k
+            outputs.append(y_k)
+        #stack outputs along the sequence dimension into the tensor of shape (B, L, d_model)
+        return torch.stack(outputs, dim=1)
+        pass 
