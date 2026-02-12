@@ -40,31 +40,35 @@ class SRecurrent(nn.Module):
         A = -A  # Make it negative for stability
         return A
     def discretize_zero_order_hold(self, dt):
-        """Zero-Order Hold discretization"""
         N = self.d_state
         device = self.A.device
-        I = torch.eye(N, device=device)
         
+        # Force a scalar dt for matrix compatibility
         dt_scalar = dt.mean() if dt.dim() > 0 else dt
-        
-        # Compute A_bar = exp(dt * A)
-        A_times_dt = self.A * dt_scalar
-        A_bar = torch.linalg.matrix_exp(A_times_dt)
-        
-        # Compute B_bar = A^(-1) * (A_bar - I) * B
-        # This is equivalent to: A * B_bar = (A_bar - I) * B
-        # So we solve: A_times_dt * B_bar = (A_bar - I) * B
-        rhs = (A_bar - I) @ self.B
-        B_bar = torch.linalg.solve(A_times_dt, rhs)
-        
-        return A_bar, B_bar
+
+        # Switch to float64 for the discretization math
+        A64 = self.A.get_full_mat() if hasattr(self.A, 'get_full_mat') else self.A.double()
+        B64 = self.B.double()
+        I64 = torch.eye(N, device=device, dtype=torch.float64)
+        dt64 = dt_scalar.double()
+
+        # A_bar = exp(A * dt)
+        A_bar64 = torch.linalg.matrix_exp(A64 * dt64)
+
+        # B_bar = A^-1 (A_bar - I) B
+        # We solve A * B_bar = (A_bar - I) * B for better stability
+        rhs = (A_bar64 - I64) @ B64
+        B_bar64 = torch.linalg.solve(A64, rhs)
+
+        return A_bar64.to(self.A.dtype), B_bar64.to(self.A.dtype)
+
     
     def discretize_bilinear(self, dt):
         # get dimensions
         N = self.d_state
         device = self.A.device
         I = torch.eye(N, device=device) # Identity matrix
-        dt_scalar = dt.mean() if dt.dim() > 0 else dt #scalar for stability
+        dt_scalar = dt if dt.dim() > 0 else dt #scalar for stability
         
         half_dt_A = (dt_scalar * self.A) / 2 #(Δ/2)·A
         #Ā = (I - (Δ/2)·A)⁻¹·(I + (Δ/2)·A)
@@ -77,14 +81,18 @@ class SRecurrent(nn.Module):
         return A_bar, B_bar
     
     def forward ( self , u):
+        '''
     # Input : (B, L, H) - batch , sequence length , features
         batch_size, seq_len, _ = u.shape
+        assert H == self.d_model, f"Expected {self.d_model} features, got {H}"
+
         device = u.device
+        dtype = u.dtype # Capture the input dtype (e.g., float64)
         dt = torch.exp(self.log_dt) # (d_model)
         A_bar, B_bar = self.discretize_zero_order_hold(dt)
     # Process using recurrent formulation :
     # Initialize x_0 = 0 hidden state
-        x = torch.zeros(batch_size, self.d_state, device=device)
+        x = torch.zeros(batch_size, H, device=device, dtype=dtype)
         outputs = []
     # for k in range (L):
         for k in range(seq_len):
@@ -98,4 +106,23 @@ class SRecurrent(nn.Module):
             outputs.append(y_k)
         #stack outputs along the sequence dimension into the tensor of shape (B, L, d_model)
         return torch.stack(outputs, dim=1)
-         
+         '''
+        B_batch, L, H = u.shape
+        assert H == self.d_model, f"Expected {self.d_model} features, got {H}"
+
+        device = u.device
+        dtype  = u.dtype
+
+        dt    = torch.exp(self.log_dt)                       # (d_model,)
+        A_bar, B_bar = self.discretize_zero_order_hold(dt)   # (N,N), (N, d_model)
+        x = torch.zeros(B_batch, H, self.d_state, device=device, dtype=dtype)
+
+        outputs = []
+        for k in range(L):
+            u_k = u[:, k, :]
+            x = (x @ A_bar.T) + u_k.unsqueeze(-1) * B_bar.T.unsqueeze(0)
+            y_k = (x * self.C.unsqueeze(0)).sum(-1) + self.D.unsqueeze(0) * u_k
+            #      (B,H,N)*(1,H,N) -> sum N -> (B,H)
+            outputs.append(y_k)
+
+        return torch.stack(outputs, dim=1)

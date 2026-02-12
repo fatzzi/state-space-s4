@@ -44,24 +44,28 @@ class S4Convolutional ( nn . Module ):
         A = -A  # Make it negative for stability
         return A
     def discretize_zero_order_hold(self, dt):
-        
         N = self.d_state
         device = self.A.device
-        I = torch.eye(N, device=device)
         
+        # Force a scalar dt for matrix compatibility
         dt_scalar = dt.mean() if dt.dim() > 0 else dt
-        
-        # Compute A_bar = exp(dt * A)
-        A_times_dt = self.A * dt_scalar
-        A_bar = torch.linalg.matrix_exp(A_times_dt)
-        
-        # Compute B_bar = A^(-1) * (A_bar - I) * B
-        # This is equivalent to: A * B_bar = (A_bar - I) * B
-        # So we solve: A_times_dt * B_bar = (A_bar - I) * B
-        rhs = (A_bar - I) @ self.B
-        B_bar = torch.linalg.solve(A_times_dt, rhs)
-        
-        return A_bar, B_bar
+
+        # Switch to float64 for the discretization math
+        A64 = self.A.get_full_mat() if hasattr(self.A, 'get_full_mat') else self.A.double()
+        B64 = self.B.double()
+        I64 = torch.eye(N, device=device, dtype=torch.float64)
+        dt64 = dt_scalar.double()
+
+        # A_bar = exp(A * dt)
+        A_bar64 = torch.linalg.matrix_exp(A64 * dt64)
+
+        # B_bar = A^-1 (A_bar - I) B
+        # We solve A * B_bar = (A_bar - I) * B for better stability
+        rhs = (A_bar64 - I64) @ B64
+        B_bar64 = torch.linalg.solve(A64, rhs)
+
+        return A_bar64.to(self.A.dtype), B_bar64.to(self.A.dtype)
+
     def compute_kernel(self, L):
         """
         Compute SSM convolution kernel of length L.
@@ -72,17 +76,13 @@ class S4Convolutional ( nn . Module ):
         A_bar, B_bar = self.discretize_zero_order_hold(dt)
         
         # kernel will be (d_model, L)
-        kernel = torch.zeros(self.d_model, L, device=self.A.device)
-        
+        kernel = torch.zeros(self.d_model, L, device=self.A.device, dtype=self.A.dtype)     
         A_power = torch.eye(self.d_state, device=self.A.device, dtype=self.A.dtype)
         
         for l in range(L):
-            # For each feature h: K[h, l] = C[h, :] @ A_power @ B_bar[:, h]
             for h in range(self.d_model):
                 kernel[h, l] = self.C[h, :] @ A_power @ B_bar[:, h]
-            
-            A_power = A_power @ A_bar  # Update for next iteration
-        
+            A_power = A_power @ A_bar
         return kernel
         pass
     def forward ( self , u):
@@ -99,21 +99,27 @@ class S4Convolutional ( nn . Module ):
         
         # Reshape for conv1d: (B, H, L)
         u_transposed = u.transpose(1, 2)  # (B, H, L)
-        
+        weight = K.unsqueeze(1)
         # Apply convolution for each feature independently
         y = torch.zeros_like(u_transposed) #torch.zeros_like() creates a new tensor filled with zeros that has the same shape and dtype as the input tensor.
         
-        for h in range(H):
+        #for h in range(H):
             # Convolve feature h with kernel h
-            kernel_h = K[h:h+1, :].unsqueeze(0)  # (1, 1, L)
+            #kernel_h = K[h:h+1, :].unsqueeze(0)  # (1, 1, L)
             
             # F.conv1d expects weight as (out_channels, in_channels, kernel_size)
-            y[:, h:h+1, :] = F.conv1d( #conv1d performs 1D convolution sliding a kernel across a 1-dimensional sequence and computing dot products.
-                u_transposed[:, h:h+1, :],
-                kernel_h.flip(-1),  # Flip kernel for true convolution Mathematical convolution requires: y[n] = Σ x[k] h[n-k] which needs kernel reversal
-                padding=L - 1
-            )[:, :, :L]  # Trim to original length
-        
+        #y= F.conv1d( #conv1d performs 1D convolution sliding a kernel across a 1-dimensional sequence and computing dot products.
+           # u_transposed[:, h:h+1, :],
+            #kernel_h.flip(-1),  # Flip kernel for true convolution Mathematical convolution requires: y[n] = Σ x[k] h[n-k] which needs kernel reversal
+           # padding=L - 1
+        #)[:, :, :L]  # Trim to original length
+        y = F.conv1d(
+            u_transposed,
+            weight.flip(-1),
+            padding=L - 1,
+            groups=H,
+        )[:, :, :L]  
+    
         # Add skip connection
         y = y + self.D.view(1, -1, 1) * u_transposed #Original D shape: (H,) -> After .view(1, -1, 1): (1, H, 1) -> Broadcastable to (B, H, L)
         
