@@ -27,32 +27,36 @@ class SRecurrent(nn.Module):
         pass
     
     def initial_hippo(self, N):
+        
         A = torch.zeros(N, N)
-        for i in range(N):
-            for j in range(i + 1):
-                if i > j: #off diagonal eelements
-                    A[i, j] = -math.sqrt(2 * (i + 1)) * math.sqrt(2 * (j + 1))
-                elif i == j: #diagonal elements
-                    A[i, j] = -2 * (i + 1) #test with -2 * (i + 1) instead of -0.5 + 1j * np.pi * np.arange(N/2)
-                    #upper triangular elements are zero
+        for n in range(N):
+            for k in range(N):
+                if n > k:
+                    A[n, k] = (2 * n + 1) ** 0.5 * (2 * k + 1) ** 0.5
+                elif n == k:
+                    A[n, k] = n + 1
+                else:
+                    A[n, k] = 0
+        A = -A  # Make it negative for stability
         return A
-    
     def discretize_zero_order_hold(self, dt):
-        # get dimensions
+        """Zero-Order Hold discretization"""
         N = self.d_state
         device = self.A.device
-        I = torch.eye(N, device=device) # Identity matrix
+        I = torch.eye(N, device=device)
         
-        dt_scalar = dt.mean() if dt.dim() > 0 else dt #scalar for stability
-        #multiply A by dt and compute matrix exponential for A_bar
-        # A*delta scales the matrix by the time step, and the matrix exponential gives us the discretized state transition matrix A_bar
+        dt_scalar = dt.mean() if dt.dim() > 0 else dt
+        
+        # Compute A_bar = exp(dt * A)
         A_times_dt = self.A * dt_scalar
-        A_bar = torch.linalg.matrix_exp(A_times_dt) 
-         # A · B_bar = (A_bar - I) · B
-        # So: B_bar = A^(-1) · (A_bar - I) · B
+        A_bar = torch.linalg.matrix_exp(A_times_dt)
+        
+        # Compute B_bar = A^(-1) * (A_bar - I) * B
+        # This is equivalent to: A * B_bar = (A_bar - I) * B
+        # So we solve: A_times_dt * B_bar = (A_bar - I) * B
         rhs = (A_bar - I) @ self.B
-        B_bar = torch.linalg.solve(A_times_dt, rhs) #solve linear system for B_bar
-        B_bar = B_bar * dt_scalar #scale by dt
+        B_bar = torch.linalg.solve(A_times_dt, rhs)
+        
         return A_bar, B_bar
     
     def discretize_bilinear(self, dt):
@@ -77,10 +81,10 @@ class SRecurrent(nn.Module):
         batch_size, seq_len, _ = u.shape
         device = u.device
         dt = torch.exp(self.log_dt) # (d_model)
-        A_bar, B_bar = self.discretize_bilinear(dt)
+        A_bar, B_bar = self.discretize_zero_order_hold(dt)
     # Process using recurrent formulation :
     # Initialize x_0 = 0 hidden state
-        x = torch.zeros(batch_size, self.d_state, device=torch.device)
+        x = torch.zeros(batch_size, self.d_state, device=device)
         outputs = []
     # for k in range (L):
         for k in range(seq_len):
@@ -89,9 +93,9 @@ class SRecurrent(nn.Module):
     # x_k = A_bar @ x_{k -1} + B_bar @ u_k
     # y_k = C @ x_k + D @ u_k
     # Return : (B, L, H)
-            x = A_bar @ x + B_bar @ u_k
-            y_k = self.C @ x + self.D * u_k
+            x = (x @ A_bar.T) + (u_k @ B_bar.T)
+            y_k = (x @ self.C.T) + self.D * u_k
             outputs.append(y_k)
         #stack outputs along the sequence dimension into the tensor of shape (B, L, d_model)
         return torch.stack(outputs, dim=1)
-        pass 
+         

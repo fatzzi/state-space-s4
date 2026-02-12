@@ -44,39 +44,44 @@ class S4Convolutional ( nn . Module ):
         A = -A  # Make it negative for stability
         return A
     def discretize_zero_order_hold(self, dt):
-        # get dimensions
+        
         N = self.d_state
         device = self.A.device
-        I = torch.eye(N, device=device) # Identity matrix
+        I = torch.eye(N, device=device)
         
-        dt_scalar = dt.mean() if dt.dim() > 0 else dt #scalar for stability
-        #multiply A by dt and compute matrix exponential for A_bar
-        # A*delta scales the matrix by the time step, and the matrix exponential gives us the discretized state transition matrix A_bar
+        dt_scalar = dt.mean() if dt.dim() > 0 else dt
+        
+        # Compute A_bar = exp(dt * A)
         A_times_dt = self.A * dt_scalar
-        A_bar = torch.linalg.matrix_exp(A_times_dt) 
-         # A · B_bar = (A_bar - I) · B
-        # So: B_bar = A^(-1) · (A_bar - I) · B
-        rhs = (A_bar - I) @ self.B
-        B_bar = torch.linalg.solve(A_times_dt, rhs) #solve linear system for B_bar
-        B_bar = B_bar * dt_scalar #scale by dt
-        return A_bar, B_bar
-    
-    def compute_kernel ( self , L ):
-# Compute convolution kernel of length L:
-# K = [C @ A_bar ^0 @ B_bar , C @ A_bar ^1 @ B_bar , ... , C @ A_bar ^(L -1) @ B_bar ]
-        dt = torch.exp(self.log_dt)
-        A_bar, B_bar = self.discretize_zero_order_hold(dt) 
-        kernel = []
-        # Compute powers of A_bar and apply to B_bar
-        # K[l] = C @ (A_bar^l) @ B_bar
-        A_power = torch.eye(self.d_state, device=self.A.device, dtype=self.A.dtype) # A_bar ^0
-        for l in range(L):
-            # K[l] = C @ A_power @ B_bar
-            K_l = self.C @ A_power @ B_bar  # (d_model, d_model)
-            kernel.append(K_l.diag())  # Take diagonal for each feature (d_model,)
-            A_power = A_power @ A_bar  # Update A^l to A^(l+1)
+        A_bar = torch.linalg.matrix_exp(A_times_dt)
         
-        kernel = torch.stack(kernel, dim=1)  # (d_model, L)
+        # Compute B_bar = A^(-1) * (A_bar - I) * B
+        # This is equivalent to: A * B_bar = (A_bar - I) * B
+        # So we solve: A_times_dt * B_bar = (A_bar - I) * B
+        rhs = (A_bar - I) @ self.B
+        B_bar = torch.linalg.solve(A_times_dt, rhs)
+        
+        return A_bar, B_bar
+    def compute_kernel(self, L):
+        """
+        Compute SSM convolution kernel of length L.
+        For each feature h and time step l:
+        K[h, l] = C[h, :] @ (A_bar^l) @ B_bar[:, h]
+        """
+        dt = torch.exp(self.log_dt)
+        A_bar, B_bar = self.discretize_zero_order_hold(dt)
+        
+        # kernel will be (d_model, L)
+        kernel = torch.zeros(self.d_model, L, device=self.A.device)
+        
+        A_power = torch.eye(self.d_state, device=self.A.device, dtype=self.A.dtype)
+        
+        for l in range(L):
+            # For each feature h: K[h, l] = C[h, :] @ A_power @ B_bar[:, h]
+            for h in range(self.d_model):
+                kernel[h, l] = self.C[h, :] @ A_power @ B_bar[:, h]
+            
+            A_power = A_power @ A_bar  # Update for next iteration
         
         return kernel
         pass
