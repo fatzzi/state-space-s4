@@ -103,4 +103,16 @@ class GalaxyClassifierS4D(nn.Module):
             representing the softmax probability distribution over classes.
         """
         # TODO: Implement the forward pass
-        raise NotImplementedError("Forward method not implemented yet.")
+        x = self.hilbert_scan(x) #Hilbert Scan - Convert (B, C, 64, 64) → (B, 4096, C)
+        x = self.unproject(x) #Input Projection - (B, 4096, C) → (B, 4096, 64)
+        x = self.s4_1(x) #First S4D Layer - (B, 4096, 64) → (B, 4096, 64)
+        x = self.s4_2(x) #Second S4DLayer - (B, 4096, 64) → (B, 4096, 64)
+        x = self.act2(x) #GELU Activation
+        x = self.take_last(x) #Extract Final Timestep - (B, 4096, 64) → (B, 64)
+        logits = self.fc(x) #Classification Head - (B, 64) → (B, 4)
+            #Return logits or probabilities
+        if return_logits:
+            return logits
+        else:
+            return self.softmax(logits)
+        
