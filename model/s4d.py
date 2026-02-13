@@ -1,6 +1,7 @@
 import math
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from einops import repeat
 
 
@@ -239,9 +240,9 @@ class S4DClassifier(nn.Module):
         Parameters
         ----------
         x : Tensor  shape (B, L, d_input)
-            B – batch size
-            L – sequence length
-            d_input – input features per step
+            B  batch size
+            L sequence length
+            d_input  input features per step
 
         Returns
         -------
