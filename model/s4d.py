@@ -71,9 +71,29 @@ class S4D(nn.Module):
         C_tilde = C * (torch.exp(dtA) - 1.) / A
         k       = 2 * torch.einsum('hn, hnl -> hl', C_tilde, K_exp).real
 
-        k_f = torch.fft.rfft(k, n=2 * L)
-        u_f = torch.fft.rfft(u, n=2 * L)
-        y   = torch.fft.irfft(u_f * k_f, n=2 * L)[..., :L]
+        # 3. Convolve kernel k with input u
+        if self.conv_mode == "fft":
+            # ── FFT path: O(L log L
+            # Pad to 2L to avoid circular (wrap-around) aliasing, then crop.
+            k_f = torch.fft.rfft(k, n=2 * L)           # (H, L+1) complex
+            u_f = torch.fft.rfft(u, n=2 * L)           # (B, H, L+1) complex
+            y   = torch.fft.irfft(u_f * k_f, n=2 * L)[..., :L]  # (B, H, L)
+
+        else:
+            # ── Direct conv1d path: O(L · kernel_len)
+            # F.conv1d expects:
+            #   input   : (B, C_in,  L)
+            #   weight  : (C_out, C_in/groups, kernel_len)
+            # We want each of the H channels to convolve with its own kernel,
+            # so we use groups=H (depthwise convolution).
+            #
+            # k shape: (H, L)  → weight shape: (H, 1, L)
+            k_w = k.unsqueeze(1)                        # (H, 1, L)
+            # Pad the left of u by (L-1) so the output length stays L
+            # (causal "same" convolution — no future leakage).
+            u_pad = F.pad(u, (L - 1, 0))               # (B, H, 2L-1)
+            y = F.conv1d(u_pad, k_w, groups=self.h)    # (B, H, L)
+
 
         y = y + u * self.D.unsqueeze(-1)
 
@@ -205,12 +225,11 @@ class S4DClassifier(nn.Module):
         # ── Input projection ──────────────────────────────────────────────
         self.embed = nn.Linear(d_input, d_model)
 
-        # ── Two stacked S4D blocks ────────────────────────────────────────
+         # ── Two stacked S4D blocks ────────────────────────────────────────
         self.blocks = nn.Sequential(
-            S4DBlock(d_model, d_state=d_state, dropout=dropout, s4d_lr=s4d_lr),
-            S4DBlock(d_model, d_state=d_state, dropout=dropout, s4d_lr=s4d_lr),
+            S4DBlock(d_model, d_state=d_state, dropout=dropout, s4d_lr=s4d_lr, conv_mode=conv_mode),
+            S4DBlock(d_model, d_state=d_state, dropout=dropout, s4d_lr=s4d_lr, conv_mode=conv_mode),
         )
-
         # ── Classification head ───────────────────────────────────────────
         self.norm_out = nn.LayerNorm(d_model)
         self.head     = nn.Linear(d_model, n_classes)
@@ -314,4 +333,5 @@ if __name__ == "__main__":
     groups = model.get_optimizer_groups(base_lr=1e-3)
     for i, g in enumerate(groups):
         print(f"Group {i}: {len(g['params'])} tensors | lr={g['lr']} | wd={g['weight_decay']}")
+
 
