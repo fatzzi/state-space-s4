@@ -137,4 +137,36 @@ class LoggerSetup:
         Returns the configured logger instance.
         """
         return self.log
+
+def trainable_params(module: torch.nn.Module) -> int:
+    return sum(p.numel() for p in module.parameters() if p.requires_grad)
+
+def report_component_params(model):
+    print("Trainable parameter breakdown")
+    print("-" * 40)
+
+    # HilbertScan
+    hs = trainable_params(model.hilbert_scan)
+    print(f"HilbertScan:        {hs}")
+
+    # Input projection
+    ip = trainable_params(model.uproject)
+    print(f"Input projection:   {ip}")
+
+    # S4D layers
+    s41 = trainable_params(model.s4_1)
+    s42 = trainable_params(model.s4_2)
+    print(f"S4D layer 1:        {s41}")
+    print(f"S4D layer 2:        {s42}")
+
+    # Classifier head
+    fc = trainable_params(model.fc)
+    print(f"Classification head:{fc}")
+
+    total = trainable_params(model)
+    print("-" * 40)
+    print(f"TOTAL:             {total}")
+#call with model = GalaxyClassifierS4D(num_classes=NUM_CLASSES, colored=COLORED).to(DEVICE)
+#report_component_params(model)
+
     
