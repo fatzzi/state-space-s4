@@ -183,10 +183,12 @@ class S4D(nn.Module):
         # Restore original layout if needed
         if not self.transposed:
         y = y.transpose(-1, -2)
+ 
+   
+        return y
+   
 
-    if return_state:
-        return y, None
-    return y
+   
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -459,5 +461,6 @@ if __name__ == "__main__":
     print("    FFT    — O(L log L) : grows slowly; dominates at long L")
     print("    Direct — O(L · N)   : N ≈ L here; effectively quadratic")
     print("    Crossover typically around L = 256–512 on CPU.")
+
 
 
