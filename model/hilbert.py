@@ -176,3 +176,15 @@ class HilbertScan(nn.Module):
         x = x[:, :, self.indices]      # Reorder according to Hilbert: (B, C, H*W)
         x = x.permute(0, 2, 1)         # (B, seq_len, C) so sequence dimension is 1D
         return x
+"""
+
+Explain conceptually why better spatial locality helps sequence models. The S4 model’s state captures information
+from previous positions in the sequence. If spatially nearby pixels are also sequentially nearby, the state can
+propagate local spatial patterns more effectively.
+
+ Hilbert curve's recursive construction guarantees that any two pixels within a 2^k × 2^k block are within 4^k sequence positions of each other.
+ every single consecutive step moves exactly 1 pixel.
+ 
+
+
+"""
