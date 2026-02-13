@@ -104,9 +104,10 @@ class GalaxyClassifierS4D(nn.Module):
         """
         # TODO: Implement the forward pass
         x = self.hilbert_scan(x) #Hilbert Scan - Convert (B, C, 64, 64) → (B, 4096, C)
-        x = self.unproject(x) #Input Projection - (B, 4096, C) → (B, 4096, 64)
-        x = self.s4_1(x) #First S4D Layer - (B, 4096, 64) → (B, 4096, 64)
-        x = self.s4_2(x) #Second S4DLayer - (B, 4096, 64) → (B, 4096, 64)
+        x = self.uproject(x) #Input Projection - (B, 4096, C) → (B, 4096, 64)
+        x, _ = self.s4_1(x) #First S4D Layer - (B, 4096, 64) → (B, 4096, 64)
+        x = self.act1(x)
+        x, _ = self.s4_2(x) #Second S4DLayer - (B, 4096, 64) → (B, 4096, 64)
         x = self.act2(x) #GELU Activation
         x = self.take_last(x) #Extract Final Timestep - (B, 4096, 64) → (B, 64)
         logits = self.fc(x) #Classification Head - (B, 64) → (B, 4)
