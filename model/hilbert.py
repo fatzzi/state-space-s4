@@ -58,51 +58,73 @@ class HilbertScan(nn.Module):
         -------
         tuple of int
             (x, y) coordinates in the grid.
-            
-        We iterate over log₂(n) levels, starting from the smallest (1x1) cell
-        and working outward.  At each level with sub-square size `s`:
+        STEP 1 — Identify quadrant:
+                subquad_size = (n/2)^2            # points per quadrant
+                q      = d // subquad_size         in {0, 1, 2, 3}
+                d'     = d  %  subquad_size        # position inside quadrant
 
-        1.  Extract two bits of d:
-              rx = bit 1 of (d >> 0)    which x-half (0 = left, 1 = right)
-              ry = bit 0 of (d >> 0) XOR rx  which y-half (with parity flip)
+          STEP 2 — Recurse:
+                (x', y') = H_{k-1}(d')            # in [0, n/2) x [0, n/2)
 
-        2.  Apply rotation so all four quadrant-curves share the same
-            orientation when composited:
-            If rx == 0 and ry == 1: reflect (x,y) through the centre
-                of the current sub-square  ->  x = s-1-x,  y = s-1-y
-            If rx == 0 (regardless of ry after the reflection above):
-                swap x and y  ->  (x,y) = (y,x)
+          STEP 3 — Rotate/reflect + translate into parent coordinates:
 
-        3.  Add the quadrant offset to (x, y):
-              x += s * rx
-              y += s * ry
+             Q0  bottom-left,  no offset
+                 Rotate 90 deg CW (swap axes):  (x', y') -> (y', x')
+                 Ensures entry/exit on the y-axis, connecting to Q1 above.
 
-        4.  Consume the 2 bits we just used    d >>= 2
-            Double the sub-square size      s <<= 1
-        
+             Q1  top-left,  y offset by half
+                 No rotation:  (x', y') -> (x', y' + half)
+
+             Q2  top-right,  x and y both offset by half
+                 No rotation:  (x', y') -> (x' + half, y' + half)
+
+             Q3  bottom-right,  x offset by half
+                 Rotate 90 deg CCW + reflect through sub-square centre:
+                 (x', y') -> (half-1 - y' + half,  half-1 - x')
+                 Mirrors Q0 rotation so the path exits at (n-1, 0).
+
+        Base case
+        ---------
+        n == 1   the only coordinate is (0, 0).
         """
-        while s < n:
-            x = 0
-            y = 0
-            s = 1 
-            rx = 1 if (d & 2) else 0
-            ry = 1 if (d & 1) ^ rx else 0
-            if rx == 0:
-                if ry == 1:
-                    # Reflect through the centre of the s×s sub-square.
-                    # This handles quadrant 0 (bottom-left), which is entered
-                    # and exited on the y-axis rather than the x-axis.
-                    x = s - 1 - x
-                    y = s - 1 - y
-                # Swap x and y — rotates the sub-curve 90°.
-                # Needed for both ry==0 and ry==1 when rx==0.
-                x, y = y, x
-            x += s * rx   # shift right  if rx == 1
-            y += s * ry   # shift up     if ry == 1
-            d >>= 2   # consume the 2 bits we just used
-            s <<= 1   # the parent sub-square is twice as large
+        if n == 1:
+            return (0, 0)
+        half = n // 2
+        subquad_size = half * half      # (n/2)^2 points per quadrant
 
-        return x, y
+        q       = d // subquad_size     # quadrant index in {0, 1, 2, 3}
+        d_prime = d  %  subquad_size    # distance within this quadrant
+
+        #  Step 2: recurse into [0, half) x [0, half) 
+        x_prime, y_prime = self._d2xy(half, d_prime)
+        # Step 3: rotate / reflect / translate
+        if q == 0:
+            # Bottom-left — rotate 90 deg CW (swap x and y), no offset.
+            # The U-shape now enters at (0,0) and exits at (0, half-1),
+            # connecting smoothly to Q1 which begins at (0, half).
+            x = y_prime
+            y = x_prime
+
+        elif q == 1:
+            # Top-left — no rotation, shift y up by half.
+            x = x_prime
+            y = y_prime + half
+
+        elif q == 2:
+            # Top-right — no rotation, shift both axes by half.
+            x = x_prime + half
+            y = y_prime + half
+
+        else:  # q == 3
+            # Bottom-right — rotate 90 deg CCW + reflect through centre,
+            # then shift x by half.  The curve exits at (n-1, 0), which is
+            # the correct entry point for the next higher-level Q0.
+            x = half - 1 - y_prime + half
+            y = half - 1 - x_prime
+
+        return (x, y)
+            
+       
 
         
         
