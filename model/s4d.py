@@ -13,10 +13,9 @@ import time
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-<<<<<<< HEAD
+
 from einops import repeat
-=======
->>>>>>> 19486eca9fb7d45a100ed39c8d336f85b307073e
+
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -183,8 +182,11 @@ class S4D(nn.Module):
 
         # Restore original layout if needed
         if not self.transposed:
-            y = y.transpose(-1, -2)
-        return y, None   # None = no recurrent state
+        y = y.transpose(-1, -2)
+
+    if return_state:
+        return y, None
+    return y
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -229,7 +231,8 @@ class S4DBlock(nn.Module):
     def forward(self, x):
         residual = x                  # save for residual add at the end
         x = self.norm(x)              # (B, L, d_model)
-        x, _ = self.s4d(x)           # (B, L, d_model) — sequence mixing
+        x = self.s4d(x)
+           # (B, L, d_model) — sequence mixing
         x = self.act(x)              # element-wise non-linearity
         x = self.mix(x)              # (B, L, d_model) — channel mixing
         x = self.drop(x)
@@ -456,4 +459,5 @@ if __name__ == "__main__":
     print("    FFT    — O(L log L) : grows slowly; dominates at long L")
     print("    Direct — O(L · N)   : N ≈ L here; effectively quadratic")
     print("    Crossover typically around L = 256–512 on CPU.")
+
 
