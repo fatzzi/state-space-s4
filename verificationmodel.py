@@ -190,11 +190,7 @@ def trace_shapes(model, device='cpu'):
 if __name__ == "__main__":
     print("GalaxyClassifierS4D Verification Script")
     print("=" * 80)
-    print("\nTo run this script:")
-    print("1. Make sure your model is properly imported")
-    print("2. Uncomment the import line at the top")
-    print("3. Uncomment the code below")
-    print("\nExample usage:")
+
     
     
     
