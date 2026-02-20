@@ -255,9 +255,4 @@ class S4D(nn.Module):
 
         if not self.transposed: 
             y = y.transpose(-1, -2)
-        return y, None
-    
-
-
-
-
+        return y

@@ -172,10 +172,11 @@ class HilbertScan(nn.Module):
         """
         # x: (B, C, H, W)
         B, C, H, W = x.shape
-        x = x.view(B, C, -1)           # Flatten each channel: (B, C, H*W)
-        x = x[:, :, self.indices]      # Reorder according to Hilbert: (B, C, H*W)
-        x = x.permute(0, 2, 1)         # (B, seq_len, C) so sequence dimension is 1D
+        x = x.reshape(B, C, -1)        # (B, C, H*W)
+        x = x[:, :, self.indices]      # (B, C, H*W) Hilbert order
+        x = x.permute(0, 2, 1)         # (B, H*W, C)
         return x
+
 """
 
 Explain conceptually why better spatial locality helps sequence models. The S4 model’s state captures information
