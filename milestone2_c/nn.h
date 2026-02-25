@@ -14,7 +14,7 @@
 #define D_MODEL 64         // Model embedding dimension (not used in test)
 #define NUM_CLASSES 4      // Number of output classes
 /* Load model weights from a file */
-void load_weights(const char* filename);
+void load_weights();
 
 /* Convert a 3D image into a sequence using Hilbert scanning */
 void hilbert_scan(
