@@ -1,6 +1,15 @@
 #include "nn.h"
 #include <math.h>
 #include <string.h>
+
+
+   static float seq[SEQ_LEN][MAX_CHANNELS];
+    static float proj[SEQ_LEN * D_MODEL];
+    static float  s4_1[SEQ_LEN * D_MODEL];
+   static  float s4_2[SEQ_LEN * D_MODEL];
+   static float pooled[D_MODEL];
+   static float image[MAX_CHANNELS][IMG_SIZE][IMG_SIZE];
+
 float ref_seq[SEQ_LEN * MAX_CHANNELS];
 float ref_proj[SEQ_LEN * D_MODEL];
 float ref_s4d1[SEQ_LEN * D_MODEL];
@@ -9,29 +18,8 @@ float ref_s4d2[SEQ_LEN * D_MODEL];
 float ref_pool[D_MODEL];
 float ref_logits[NUM_CLASSES];
 float ref_probs[NUM_CLASSES];
-//validation
- void save_mses(const char* layer, float mse)
-{
-    FILE* f = fopen("validation_mse.txt", "a");
 
-    if (!f) {
-        printf("Error opening validation_mse.txt\n");
-        return;
-    }
-
-    fprintf(f, "%s MSE: %f\n", layer, mse);
-    fclose(f);
-}
-float compute_mse(float* a,  float* b, int n)
-{
-    float mse = 0.0f;
-    for(int i = 0; i < n; i++) {
-        float d = a[i] - b[i];
-        mse += d * d;
-    }
-    return mse / n;
-}
-
+ 
 
 /* ---------- math helper prototypes ---------- */
 static float my_exp(float x);
@@ -40,7 +28,9 @@ static float my_sin(float x);
 static float my_cos(float x);
 
 /* ---------- Hilbert indices ---------- */
-static int hilbert_indices[SEQ_LEN];
+
+
+static int32_t hilbert_indices[SEQ_LEN];
 
 /* ---------- Linear projection ---------- */
 static float uproject_w[D_MODEL * MAX_CHANNELS];
@@ -68,18 +58,83 @@ static float fc_b[NUM_CLASSES];
 /* 
  * nn.c
  * ----
- * Implementation of a simple test neural network framework.
- * Functions currently print debug info instead of real computation.
- */
-void load_validation_data(const char* filename)
+*/
+//validation
+void save_mses(const char* layer, float mse)
 {
+    FILE* f = fopen("validation_mse.txt", "a");
+
+    if (!f) {
+        printf("Error opening validation_mse.txt\n");
+        return;
+    }
+
+    fprintf(f, "%s MSE: %f\n", layer, mse);
+    fclose(f);
+}
+float compute_mse(float* a,  float* b, int n)
+{
+    float mse = 0.0f;
+    for(int i = 0; i < n; i++) {
+        float d = a[i] - b[i];
+        mse += d * d;
+    }
+    return mse / n;
+}
+//................
+
+void load_hilbert_indices(const char* filename)
+{
+    FILE* f = fopen(filename, "rb");
+
+    if(!f){
+        printf("Cannot open hilbert_indices.bin\n");
+        return;
+    }
+
+    fread(hilbert_indices, sizeof(int32_t), SEQ_LEN, f);
+
+    fclose(f);
+
+    printf("Hilbert indices loaded.\n");
+
+    // debug check
+    for(int i=0;i<10;i++)
+        printf("idx[%d] = %d\n", i, hilbert_indices[i]);
+}
+ 
+/*void load_sample(const char* filename) {
+    FILE* f = fopen(filename, "rb");
+    if(!f) { printf("Cannot open sample file\n"); return; }
+
+    fread(image, sizeof(float), MAX_CHANNELS*IMG_SIZE*IMG_SIZE, f);
+    fclose(f);
+    
+    for (int i = 0; i < 64; i++) {
+    for (int j = 0; j < 64; j++)
+        printf("%f ", image[0][i][j]);
+    printf("\n");
+}
+    printf("Sample image loaded.\n");
+
+    // optional: print first 5x5 patch for sanity check
+    for(int c=0;c<MAX_CHANNELS;c++) {
+        for(int i=0;i<5;i++){
+            for(int j=0;j<5;j++)
+                printf("image[%d][%d][%d] = %f\n", c,i,j,image[c][i][j]);
+        }
+    }
+}*/
+
+void load_validation_data(const char* filename)
+{    
     FILE* f = fopen(filename, "rb");
 
     if (!f) {
         printf("Cannot open validation file\n");
         return;
     }
-
+   
     fread(ref_seq, sizeof(float), SEQ_LEN*MAX_CHANNELS, f);
     fread(ref_proj, sizeof(float), SEQ_LEN*D_MODEL, f);
     fread(ref_s4d1, sizeof(float), SEQ_LEN*D_MODEL, f);
@@ -101,9 +156,14 @@ void load_weights(const char* filename) {
         printf("Failed to open weights file\n");
         return;
     }
+       
+           
+    
+   
+   //fread(hilbert_indices, sizeof(int32_t), SEQ_LEN, f);
 
-    fread(hilbert_indices, sizeof(int), SEQ_LEN, f);
-
+   
+    
     fread(uproject_w, sizeof(float), D_MODEL * MAX_CHANNELS, f);
     fread(uproject_b, sizeof(float), D_MODEL, f);
 
@@ -128,22 +188,64 @@ void load_weights(const char* filename) {
 
     printf("Weights loaded successfully.\n");
 }
-
 /* Convert an image into a Hilbert sequence (placeholder) */
-void hilbert_scan(
-    float image[MAX_CHANNELS][IMG_SIZE][IMG_SIZE],
-    float seq[SEQ_LEN][MAX_CHANNELS]
-){
-    for(int d=0; d<SEQ_LEN; d++) {
 
-        int idx = hilbert_indices[d];
-        int row = idx / IMG_SIZE;
-        int col = idx % IMG_SIZE;
+void d2xy(int n, int d, int *x, int *y) {
+    if (n == 1) {
+        *x = 0;
+        *y = 0;
+        return;
+    }
+    int half = n / 2;
+    int subquad_size = half * half;
 
-        for(int c=0;c<MAX_CHANNELS;c++)
-            seq[d][c] = image[c][row][col];
+    int q = d / subquad_size;
+    int d_prime = d % subquad_size;
+
+    int x_prime, y_prime;
+    d2xy(half, d_prime, &x_prime, &y_prime);
+
+    switch(q) {
+        case 0: *x = y_prime; *y = x_prime; break;                // bottom-left
+        case 1: *x = x_prime; *y = y_prime + half; break;        // top-left
+        case 2: *x = x_prime + half; *y = y_prime + half; break; // top-right
+        case 3: *x = half - 1 - y_prime + half; *y = half - 1 - x_prime; break; // bottom-right
     }
 }
+
+// Hilbert scan: reorder image into sequence
+void hilbert_scan(float image[MAX_CHANNELS][IMG_SIZE][IMG_SIZE],
+                  float seq[SEQ_LEN][MAX_CHANNELS]) {
+    int hilbert_indices[SEQ_LEN];
+    int d, row, col, c, x, y;
+
+
+    // Generate Hilbert indices
+    for (d = 0; d < SEQ_LEN; d++) {
+        d2xy(IMG_SIZE, d, &x, &y);
+        hilbert_indices[d] = y * IMG_SIZE + x;
+    }
+     for (int d = 0; d < SEQ_LEN; d++) {
+    int idx = hilbert_indices[d];
+    if (idx < 0 || idx >= IMG_SIZE*IMG_SIZE) {
+        printf("Invalid hilbert index %d at d=%d\n", idx, d);
+        exit(1);
+    }
+}
+    // Reorder image into sequence
+    for (d = 0; d < SEQ_LEN; d++) {
+        int idx = hilbert_indices[d];
+        row = idx / IMG_SIZE;
+        col = idx % IMG_SIZE;
+
+        for (c = 0; c < MAX_CHANNELS; c++) {
+            seq[d][c] = image[c][row][col];
+        }
+
+    }
+    
+}
+
 void linear_forward(
     const float* input,   // the sequence  [L x Din]
     const float* weight,  // learned weights [Dout x Din]
@@ -433,11 +535,7 @@ void model_forward(
     float output[NUM_CLASSES],
     int num_channels
 ){
-    static float seq[SEQ_LEN][MAX_CHANNELS];
-    static float proj[SEQ_LEN * D_MODEL];
-    static float s4_1[SEQ_LEN * D_MODEL];
-    static float s4_2[SEQ_LEN * D_MODEL];
-    static float pooled[D_MODEL];
+
 
     /* 1. Hilbert */
     hilbert_scan(image, seq);
