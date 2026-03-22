@@ -19,12 +19,12 @@ void gelu_inplace(float *x, int n) {
 void test_gelu1(void) {
     /* load s4d1 output, apply gelu, compare against python reference */
     static float buf[SEQ_LEN * D_MODEL];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_s4d1_ref.bin", "rb");
+    FILE *f = fopen("test_s4d1_ref.bin", "rb");
     fread(buf, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
     gelu_inplace(buf, SEQ_LEN * D_MODEL);
 
     static float ref[SEQ_LEN * D_MODEL];
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_gelu1_ref.bin", "rb");
+    f = fopen("test_gelu1_ref.bin", "rb");
     fread(ref, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
 
     double mse = 0, mae = 0, maxe = 0;
@@ -43,7 +43,7 @@ void test_gelu2(void) {
     /* load s4d2 output, apply gelu, extract last timestep and compare
      * no separate gelu2 ref exists so we validate via takelast output */
     static float buf[SEQ_LEN * D_MODEL];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_s4d2_ref.bin", "rb");
+    FILE *f = fopen("test_s4d2_ref.bin", "rb");
     fread(buf, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
     gelu_inplace(buf, SEQ_LEN * D_MODEL);
 
@@ -52,7 +52,7 @@ void test_gelu2(void) {
         out[i] = buf[(SEQ_LEN - 1) * D_MODEL + i];
 
     float ref[D_MODEL];
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_takelast_ref.bin", "rb");
+    f = fopen("test_takelast_ref.bin", "rb");
     fread(ref, sizeof(float), D_MODEL, f); fclose(f);
 
     double mse = 0, mae = 0, maxe = 0;
