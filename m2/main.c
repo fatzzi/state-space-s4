@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include "nn.h"
 
-#define IMAGE_PATH "C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_input.bin"
+#define IMAGE_PATH "test_input.bin"
 
 int main(void) {
     load_weights();
