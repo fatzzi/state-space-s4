@@ -1,7 +1,14 @@
+/* UProject is a linear layer that maps each pixel's single grayscale value to a 64-dimensional feature vector, giving the S4D layers enough representational capacity to work with. 
+For every position in the 4096-element sequence, it computes out = w * x + b using 64 learned weights and biases. 
+In C this is two nested loops — just multiply and add.
+*/
+
 #include <stdio.h>
 #include <math.h>
 #include "nn.h"
 
+/* projects each pixel's scalar value to a 64-dim feature vector
+ * using a learned weight and bias: out = w * x + b */
 void uproject_layer(const float *in, float *out) {
     for (int t = 0; t < SEQ_LEN; t++)
         for (int o = 0; o < D_MODEL; o++)
@@ -9,6 +16,7 @@ void uproject_layer(const float *in, float *out) {
 }
 
 void test_uproject(void) {
+    /* load image, apply hilbert scan, then run uproject */
     float img[SEQ_LEN];
     FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_input.bin", "rb");
     fread(img, sizeof(float), SEQ_LEN, f); fclose(f);
@@ -19,6 +27,7 @@ void test_uproject(void) {
     static float out[SEQ_LEN * D_MODEL];
     uproject_layer(hilbert_out, out);
 
+    /* load python reference and compute errors */
     static float ref[SEQ_LEN * D_MODEL];
     f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_uproject_ref.bin", "rb");
     fread(ref, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
