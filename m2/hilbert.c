@@ -17,13 +17,13 @@ void hilbert_scan(const float *img, float *out) {
 void test_hilbert(void) {
     /* load test image */
     float img[SEQ_LEN];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_input.bin", "rb");
+    FILE *f = fopen("test_input.bin", "rb");
     fread(img, sizeof(float), SEQ_LEN, f); fclose(f);
 
     /* run hilbert scan and load python reference */
     float out[SEQ_LEN], ref[SEQ_LEN];
     hilbert_scan(img, out);
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_hilbert_ref.bin", "rb");
+    f = fopen("test_hilbert_ref.bin", "rb");
     fread(ref, sizeof(float), SEQ_LEN, f); fclose(f);
 
     /* compute error metrics */
