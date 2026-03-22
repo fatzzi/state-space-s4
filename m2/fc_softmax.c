@@ -35,14 +35,14 @@ void softmax_inplace(float *x, int n) {
 void test_fc_softmax(void) {
     /* load takelast output, run fc layer, compare logits against python */
     float in[D_MODEL];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_takelast_ref.bin", "rb");
+    FILE *f = fopen("test_takelast_ref.bin", "rb");
     fread(in, sizeof(float), D_MODEL, f); fclose(f);
 
     float logits[NUM_CLASSES];
     fc_layer(in, logits);
 
     float ref_logits[NUM_CLASSES];
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_logits_ref.bin", "rb");
+    f = fopen("test_logits_ref.bin", "rb");
     fread(ref_logits, sizeof(float), NUM_CLASSES, f); fclose(f);
 
     printf("\nFC layer validation:\n");
@@ -56,7 +56,7 @@ void test_fc_softmax(void) {
     softmax_inplace(probs, NUM_CLASSES);
 
     float ref_probs[NUM_CLASSES];
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_probs_ref.bin", "rb");
+    f = fopen("test_probs_ref.bin", "rb");
     fread(ref_probs, sizeof(float), NUM_CLASSES, f); fclose(f);
 
     double mse = 0, mae = 0, maxe = 0;
