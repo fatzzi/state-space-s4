@@ -18,7 +18,7 @@ void uproject_layer(const float *in, float *out) {
 void test_uproject(void) {
     /* load image, apply hilbert scan, then run uproject */
     float img[SEQ_LEN];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_input.bin", "rb");
+    FILE *f = fopen("test_input.bin", "rb");
     fread(img, sizeof(float), SEQ_LEN, f); fclose(f);
 
     float hilbert_out[SEQ_LEN];
@@ -29,7 +29,7 @@ void test_uproject(void) {
 
     /* load python reference and compute errors */
     static float ref[SEQ_LEN * D_MODEL];
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_uproject_ref.bin", "rb");
+    f = fopen("test_uproject_ref.bin", "rb");
     fread(ref, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
 
     double mse = 0, mae = 0, maxe = 0;

@@ -19,7 +19,7 @@ void takelast(const float *in, float *out) {
 void test_takelast(void) {
     /* load s4d2 output, apply gelu2, then extract last timestep */
     static float buf[SEQ_LEN * D_MODEL];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_s4d2_ref.bin", "rb");
+    FILE *f = fopen("test_s4d2_ref.bin", "rb");
     fread(buf, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
     gelu_inplace(buf, SEQ_LEN * D_MODEL);
 
@@ -27,7 +27,7 @@ void test_takelast(void) {
     takelast(buf, out);
 
     /* compare against python reference */
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_takelast_ref.bin", "rb");
+    f = fopen("test_takelast_ref.bin", "rb");
     fread(ref, sizeof(float), D_MODEL, f); fclose(f);
 
     double mse = 0, mae = 0, maxe = 0;

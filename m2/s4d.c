@@ -67,14 +67,14 @@ void s4d_layer(float *in, float *out,
 void test_s4d1(void) {
     /* load uproject output, run s4d layer 1, compare against python reference */
     static float in[SEQ_LEN * D_MODEL];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_uproject_ref.bin", "rb");
+    FILE *f = fopen("test_uproject_ref.bin", "rb");
     fread(in, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
 
     static float out[SEQ_LEN * D_MODEL];
     s4d_layer(in, out, s4d1_log_delta, s4d1_log_A_real, s4d1_A_imag, s4d1_C_re, s4d1_C_im, s4d1_D);
 
     static float ref[SEQ_LEN * D_MODEL];
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_s4d1_ref.bin", "rb");
+    f = fopen("test_s4d1_ref.bin", "rb");
     fread(ref, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
 
     double mse = 0, mae = 0, maxe = 0;
@@ -92,14 +92,14 @@ void test_s4d1(void) {
 void test_s4d2(void) {
     /* load gelu1 output, run s4d layer 2, compare against python reference */
     static float in[SEQ_LEN * D_MODEL];
-    FILE *f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_gelu1_ref.bin", "rb");
+    FILE *f = fopen("test_gelu1_ref.bin", "rb");
     fread(in, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
 
     static float out[SEQ_LEN * D_MODEL];
     s4d_layer(in, out, s4d2_log_delta, s4d2_log_A_real, s4d2_A_imag, s4d2_C_re, s4d2_C_im, s4d2_D);
 
     static float ref[SEQ_LEN * D_MODEL];
-    f = fopen("C:/Users/Adeenz/Documents/GitHub/state-space-s4/milestone2_c/test_s4d2_ref.bin", "rb");
+    f = fopen("test_s4d2_ref.bin", "rb");
     fread(ref, sizeof(float), SEQ_LEN * D_MODEL, f); fclose(f);
 
     double mse = 0, mae = 0, maxe = 0;
