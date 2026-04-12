@@ -1,8 +1,0 @@
-Hilbert MSE: -nan
-Projection MSE: -nan
-S4D1 MSE: -nan
-GELU1 MSE: -nan
-S4D2 MSE: -nan
-Pooling MSE: -nan
-FC MSE: -nan
-Softmax MSE: -nan
