@@ -23,4 +23,4 @@ gelu_loop:
 gelu_done:
     lw      ra, 28(sp)
     addi    sp, sp, 32
-    rets
+    ret
