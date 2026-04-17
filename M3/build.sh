@@ -1,3 +1,4 @@
+
 #!/bin/bash
 
 # ================= Configuration =================
@@ -65,7 +66,7 @@ compile_asm() {
     linked_asm="${BUILD_DIR}/asm/${base}.s"
 
     echo "[*] Compiling assembly: ${input_files[*]} ..."
-    $GCC_PREFIX-gcc $ABI -lgcc -T"$LINK" -o "$exe" "${input_files[@]}" -nostartfiles -lm
+    $GCC_PREFIX-gcc $ABI -T"$LINK" -o "$exe" "${input_files[@]}" -nostartfiles -nostdlib -lm
 
     $GCC_PREFIX-objcopy -O verilog "$exe" "$hex"
     $GCC_PREFIX-objdump -S "$exe" > "$dis"
