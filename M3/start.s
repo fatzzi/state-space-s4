@@ -1,14 +1,18 @@
 .section .text
 .globl _start
-.globl img, last
+.extern img
+.extern logits
+.extern s4d_forward
 
 .align 4
 _start:
+    li   t0, 0x00006000   # Bits 13 and 14 set to 1 (Dirty state)
+    csrs mstatus, t0
     # 1. Initialize Stack
     li sp, 0x80010000
     
     # 2. Run Network
-    call forward
+    call s4d_forward
 
     # 3. Process Result (Argmax)
     la   t0, logits
@@ -33,24 +37,19 @@ check3:
     li   a0, 3
 
 write_result:
-    # 4. Signal Success to Whisper
     li   t0, 0xd0580000
-    sw   a0, 0(t0)     
+    sw   a0, 0(t0)     # write predicted class to tohost
 
-    li   a7, 93        # Exit syscall
-    li   a0, 0
-    ecall
+    # proper whisper halt
+    li   t0, 0xd0580000
+    li   t1, 1
+    sw   t1, 0(t0)     # writing 1 to tohost signals exit to whisper
 
 # --- SAFETY BUFFER ---
-.align 4
-final_hold:
-    j final_hold       # Stay here forever
-    nop                # Extra padding
-    nop
-
 .section .data
 .align 4
-.globl img, last, proj_out, hilbert_out, s4d1_out, s4d2_out, logits
+.globl hilbert_out, proj_out, s4d1_out, s4d2_out, last, logits
+
 
 
 
