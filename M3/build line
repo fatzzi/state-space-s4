@@ -1,1 +1,1 @@
-./build.sh -a start.s forward.s s4d.s math.s ttl.s linearlayer.s hilbert_idx.s -l img_data.s
+./build.sh -a start.s s4d.s math.s ttl.s linearlayer.s hilbert_idx.s -l img_data.s
