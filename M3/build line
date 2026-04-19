@@ -1,1 +1,1 @@
-./build.sh -a start.s s4d.s math.s ttl.s linearlayer.s hilbert_idx.s -l img_data.s
+whisper s4d_classifier.elf --config whisper.json
