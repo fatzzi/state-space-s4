@@ -1,7 +1,5 @@
 # forward.s
 # void forward(void)
-# Chains all layers using global buffers defined in main.s
-# Function names match s4d.s exactly
 
     .equ SEQ_LEN, 4096
     .equ D_PROJ,  256
@@ -18,22 +16,22 @@ forward:
     la   a1, hilbert_out
     call hilbert_scan
 
-    # 2. UProject: hilbert_out -> proj
+    # 2. UProject: hilbert_out -> hilbert_out (or whatever the buffer is named)
     la   a0, hilbert_out
-    la   a1, proj
+    la   a1, proj_out       # Check s4d.s for the actual output buffer name
     call uproject_layer
 
-    # 3. S4D Layer 1: proj -> s4d1_out
-    la   a0, proj
+    # 3. S4D Layer 1: proj_out -> s4d1_out
+    la   a0, proj_out
     la   a1, s4d1_out
     call s4d_forward
 
-    # 4. GELU 1: s4d1_out in place (SEQ_LEN * D_MODEL elements)
+    # 4. GELU 1: s4d1_out in place
     la   a0, s4d1_out
     li   a1, 65536             # 4096 * 16
     call gelu_inplace
 
-    # 5. S4D Layer 2: s4d1_out -> s4d2_out (reuses same weights per s4d.s comment)
+    # 5. S4D Layer 2: s4d1_out -> s4d2_out
     la   a0, s4d1_out
     la   a1, s4d2_out
     call s4d_forward
