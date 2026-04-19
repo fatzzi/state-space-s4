@@ -1,0 +1,1 @@
+./build.sh -a start.s forward.s hilbert.s hilbert_idx.s s4d.s math.s weights_8arrays.s gelu.s ttl.s linearlayer.s
