@@ -1,1 +1,2 @@
 whisper s4d_classifier.elf --config whisper.json
+BACKUP: riscv32-unknown-elf-gcc -march=rv32imf -mabi=ilp32f -nostartfiles -T link.ld start.s hilbert_idx.s img_data.s linearlayer.s s4d.s ttl.s math.s -o s4d_classifier.elf
