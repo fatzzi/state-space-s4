@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""
+weights_to_asm.py
+Converts model_weights.bin into a RISC-V assembly .s file.
+Updated to perfectly match the 2-layer S4D architecture.
+"""
+
+import struct
+import sys
+import os
+
+PER_LINE = 8   
+
+def fmt_float(v):
+    if v != v:
+        return "0x7FC00000"
+    return f"{v:.9g}"
+
+def write_block(out, label, values, dtype, is_struct_start=False, struct_label=None):
+    if is_struct_start and struct_label:
+        out.write(f"# --- {struct_label} struct base ---\n")
+        out.write(f".global {struct_label}\n")
+        out.write(f"{struct_label}:\n")
+
+    out.write(f"# {label}: {len(values)} {'int32' if dtype=='i' else 'float32'} values\n")
+    out.write(f".global {label}\n")
+    out.write(f"{label}:\n")
+
+    for i in range(0, len(values), PER_LINE):
+        chunk = values[i:i+PER_LINE]
+        if dtype == 'i':
+            line = ", ".join(str(v) for v in chunk)
+            out.write(f"    .word {line}\n")
+        else:
+            line = ", ".join(fmt_float(v) for v in chunk)
+            out.write(f"    .float {line}\n")
+
+    out.write("\n")
+
+def main():
+    sys.stdout.write("weights_to_asm.py starting\n")
+    sys.stdout.flush()
+
+    if len(sys.argv) != 3:
+        sys.stdout.write("Usage: python3 weights_to_asm.py <weights.bin> <weights.s>\n")
+        sys.stdout.flush()
+        sys.exit(1)
+
+    weights_bin = sys.argv[1]
+    weights_asm = sys.argv[2]
+
+    sys.stdout.write(f"Reading: {weights_bin}\n")
+    sys.stdout.flush()
+
+    if not os.path.exists(weights_bin):
+        sys.stdout.write(f"ERROR: not found: {weights_bin}\n")
+        sys.stdout.flush()
+        sys.exit(1)
+
+    actual_size = os.path.getsize(weights_bin)
+    sys.stdout.write(f"File size: {actual_size} bytes\n")
+    sys.stdout.flush()
+
+    with open(weights_bin, 'rb') as f:
+        data = f.read()
+
+    # ------------------------------------------------------------------
+    # CORRECTED LAYOUT (Matches weights.txt exactly)
+    # ------------------------------------------------------------------
+    layout = [
+        # field_label        count       dtype  struct_start  struct_label
+        ("hilbert_indices",  4096,        'i',   False,        None),
+        ("uproject_weight",  64,          'f',   False,        None),  # Fixed: was 64*3
+        ("uproject_bias",    64,          'f',   False,        None),
+        
+        # S4D layer 1
+        ("s4_1_log_dt",      64,          'f',   True,         "s4_1_params"),
+        ("s4_1_log_A_real",  64 * 32,     'f',   False,        None),
+        ("s4_1_A_imag",      64 * 32,     'f',   False,        None),
+        ("s4_1_C",           64 * 32 * 2, 'f',   False,        None),
+        ("s4_1_D",           64,          'f',   False,        None),
+        
+        # S4D layer 2
+        ("s4_2_log_dt",      64,          'f',   True,         "s4_2_params"),
+        ("s4_2_log_A_real",  64 * 32,     'f',   False,        None),
+        ("s4_2_A_imag",      64 * 32,     'f',   False,        None),
+        ("s4_2_C",           64 * 32 * 2, 'f',   False,        None),
+        ("s4_2_D",           64,          'f',   False,        None),
+        
+        # FC layer
+        ("fc_weight",        4 * 64,      'f',   False,        None),  # Fixed: exactly 256
+        ("fc_bias",          4,           'f',   False,        None),
+    ]
+
+    expected = sum(count * 4 for _, count, _, _, _ in layout)
+    sys.stdout.write(f"Expected bytes: {expected}\n")
+    sys.stdout.flush()
+
+    if actual_size != expected:
+        sys.stdout.write(f"WARNING: size mismatch. File={actual_size}, Expected={expected}\n")
+        sys.stdout.write("The script will continue parsing the known architecture.\n")
+        sys.stdout.flush()
+
+    # ------------------------------------------------------------------
+    # Parse
+    # ------------------------------------------------------------------
+    offset = 0
+    parsed = []
+
+    for field_label, count, dtype, is_struct_start, struct_label in layout:
+        nbytes = count * 4
+        if offset + nbytes > len(data):
+            sys.stdout.write(f"ERROR: ran out of data at {field_label}\n")
+            sys.stdout.flush()
+            sys.exit(1)
+
+        chunk = data[offset:offset+nbytes]
+        fmt = f'<{count}{"i" if dtype=="i" else "f"}'
+        values = list(struct.unpack(fmt, chunk))
+        parsed.append((field_label, values, dtype, is_struct_start, struct_label))
+        offset += nbytes
+        sys.stdout.write(f"  parsed {field_label}: {count} values\n")
+        sys.stdout.flush()
+
+    sys.stdout.write(f"Total bytes consumed: {offset}\n")
+    sys.stdout.flush()
+
+    # ------------------------------------------------------------------
+    # Write weights.s
+    # ------------------------------------------------------------------
+    sys.stdout.write(f"Writing: {weights_asm}\n")
+    sys.stdout.flush()
+
+    with open(weights_asm, 'w') as out:
+        out.write("# weights.s\n")
+        out.write("# Auto-generated by weights_to_asm.py -- DO NOT EDIT\n")
+        out.write("# All model weights embedded as .data declarations\n")
+        out.write("#\n")
+        out.write("# S4DParams struct base labels:\n")
+        out.write("#   s4_1_params -- base of S4D layer 1 parameters\n")
+        out.write("#   s4_2_params -- base of S4D layer 2 parameters\n")
+        out.write("# These labels point to the start of each layer's\n")
+        out.write("# log_dt field, matching S4DParams struct layout.\n")
+        out.write("\n")
+        out.write(".section .data\n")
+        out.write(".align 4\n")
+        out.write("\n")
+
+        for field_label, values, dtype, is_struct_start, struct_label in parsed:
+            write_block(out, field_label, values, dtype, is_struct_start, struct_label)
+
+        out.write("# end of weights.s\n")
+
+    size = os.path.getsize(weights_asm)
+    sys.stdout.write(f"weights.s written: {size:,} bytes\n")
+    sys.stdout.flush()
+
+    sys.stdout.write("\nDone!\n")
+    sys.stdout.flush()
+
+if __name__ == "__main__":
+    main()
