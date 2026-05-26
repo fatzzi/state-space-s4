@@ -1,6 +1,5 @@
 # Makefile - Milestone 4:  S4D 
 
-
 # Toolchain
 RISCV_PREFIX ?= riscv32-unknown-elf-
 CC = $(RISCV_PREFIX)gcc
@@ -21,10 +20,16 @@ WHISPER_FLAGS = --isa rv32imfv --tohost 0xd0580000 --configfile whisper_riscv.js
 # Source files 
 SRCS = src/main_vec.s \
        src/hilbert_vec.s \
-	   src/linear_vec.s \
-       data/hilbert_idx.s\
-	   data/img_data.s
-     
+       src/linear_vec.s \
+       src/mathV.s \
+       src/gelu.s \
+       src/geluV.s \
+       src/takelast.s \
+       src/fc_softmax.s \
+       src/weights.s \
+       src/s4d_vec.s \
+       data/hilbert_idx.s \
+       data/img_data.s
 
 # Output
 BUILD_DIR = build
