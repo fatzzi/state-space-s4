@@ -16,8 +16,8 @@ probs_buf:      .space 4 * 4       # NUM_CLASSES floats
 # a0 = in (64 floats), a1 = out (4 floats)
 # out[o] = bias[o] + sum(in[i] * w[o*64 + i])
 # ─────────────────────────────────────────────────────────────────────
-.globl fc_layer_vec
-fc_layer_vec:
+#.globl fc_layer_vec
+#fc_layer_vec:
     addi    sp, sp, -16
     sw      ra, 12(sp)
     sw      s0, 8(sp)
@@ -33,13 +33,13 @@ fc_layer_vec:
     bge     s2, t0, .Lfc_done
 
     # load bias[o]
-    la      t1, fc_b
+    la t1, fc_bias
     slli    t2, s2, 2           # o * 4 bytes
     add     t1, t1, t2
     flw     ft0, 0(t1)          # acc = fc_b[o]
 
     # pointer to w[o * 64]
-    la      t1, fc_w
+    la t1, fc_weight
     li      t2, 64
     mul     t2, s2, t2          # o * 64 elements
     slli    t2, t2, 2           # bytes
