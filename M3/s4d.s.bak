@@ -1,0 +1,357 @@
+# =============================================================================
+# s4d.s — S4D Layer: RISC-V 32-bit Assembly
+# =============================================================================
+# Direct translation of s4d_layer() from s4d.c
+#
+# void s4d_layer(float *in,          a0  (SEQ_LEN*D_MODEL = 4096*64 floats)
+#                float *out,         a1
+#                float *log_delta,   a2  (D_MODEL = 64 floats)
+#                float *log_A_real,  a3  (D_MODEL*D_STATE = 2048 floats)
+#                float *A_imag,      a4
+#                float *C_re,        a5  interleaved [re,im] pairs → 4096 floats
+#                float *C_im,        a6  (ignored — interleaved in a5)
+#                float *D)           a7  (D_MODEL = 64 floats)
+#
+# C layout in weights.bin: interleaved [Cr0,Ci0, Cr1,Ci1, ...]
+#   Cr[h*32+n] = C_re[(h*32+n)*2 + 0]
+#   Ci[h*32+n] = C_re[(h*32+n)*2 + 1]
+#
+# Callee-saved register allocation:
+#   s0  = float *in
+#   s1  = float *out
+#   s2  = float *log_delta
+#   s3  = float *log_A_real
+#   s4  = float *A_imag
+#   s5  = float *C_interleaved
+#   s6  = float *D
+#   s7  = h          (0..63)
+#   s8  = float *kernel_h
+#   s9  = n          (0..31)
+#   s10 = t or loop counter
+#   s11 = j          (convolution inner loop)
+#
+#   fs0 = dt
+#   fs1 = lr
+#   fs2 = li
+#   fs3 = exp(dtAr)
+#   fs4 = Abr
+#   fs5 = dtAi        (saved across cos/sin calls)
+#   fs6 = Cbr
+#   fs7 = Cbi
+#   fs8 = Abi
+#   fs9 = D[h]
+# =============================================================================
+
+# ── kernel scratch: 64 * 4096 * 4 = 1 MB ─────────────────────────────────────
+.section .bss
+.align 4
+.globl s4d_kernel
+s4d_kernel:
+    .space 1048576
+
+# ── extra rodata ──────────────────────────────────────────────────────────────
+.section .rodata
+.align 2
+s4d_fp_2:   .float  2.0
+s4d_fp_n1:  .float -1.0
+
+# ── code ──────────────────────────────────────────────────────────────────────
+.section .text
+.align 2
+.globl s4d_layer
+
+s4d_layer:
+    # ── prologue: save ra, all s-regs, all fs-regs ───────────────────────────
+    addi    sp, sp, -108
+    sw      ra,  104(sp)
+    sw      s0,  100(sp)
+    sw      s1,   96(sp)
+    sw      s2,   92(sp)
+    sw      s3,   88(sp)
+    sw      s4,   84(sp)
+    sw      s5,   80(sp)
+    sw      s6,   76(sp)
+    sw      s7,   72(sp)
+    sw      s8,   68(sp)
+    sw      s9,   64(sp)
+    sw      s10,  60(sp)
+    sw      s11,  56(sp)
+    fsw     fs0,  52(sp)
+    fsw     fs1,  48(sp)
+    fsw     fs2,  44(sp)
+    fsw     fs3,  40(sp)
+    fsw     fs4,  36(sp)
+    fsw     fs5,  32(sp)
+    fsw     fs6,  28(sp)
+    fsw     fs7,  24(sp)
+    fsw     fs8,  20(sp)
+    fsw     fs9,  16(sp)
+
+    mv      s0,  a0
+    mv      s1,  a1
+    mv      s2,  a2
+    mv      s3,  a3
+    mv      s4,  a4
+    mv      s5,  a5
+    mv      s6,  a7         # D  (skip a6 = C_im, not used)
+
+    li      s7, 0           # h = 0
+
+# =============================================================================
+# for (h = 0; h < D_MODEL; h++)
+# =============================================================================
+.Lh_loop:
+    li      t0, 64
+    bge     s7, t0, .Lh_done
+
+    # ── kernel_h = &s4d_kernel[h * SEQ_LEN * 4] ──────────────────────────────
+    la      s8, s4d_kernel
+    li      t0, 4096
+    mul     t1, s7, t0          # h * 4096  (elements)
+    slli    t1, t1, 2           # * 4  (bytes)
+    add     s8, s8, t1
+
+    # ── memset(kernel_h, 0, SEQ_LEN * 4) ─────────────────────────────────────
+    mv      t0, s8
+    li      t1, 4096
+    fmv.w.x ft0, zero
+.Lms:
+    beqz    t1, .Lms_done
+    fsw     ft0, 0(t0)
+    addi    t0,  t0, 4
+    addi    t1,  t1, -1
+    j       .Lms
+.Lms_done:
+
+    # ── dt = expf(log_delta[h]) ───────────────────────────────────────────────
+    slli    t0, s7, 2
+    add     t0, s2, t0
+    flw     fa0, 0(t0)
+    jal     ra, expf
+    fmv.s   fs0, fa0            # fs0 = dt
+
+    li      s9, 0               # n = 0
+
+# =============================================================================
+# for (n = 0; n < D_STATE; n++)
+# =============================================================================
+.Ln_loop:
+    li      t0, 32
+    bge     s9, t0, .Ln_done
+
+    # element index idx = h*32 + n
+    li      t0, 32
+    mul     t1, s7, t0
+    add     t1, t1, s9          # t1 = idx
+    slli    t2, t1, 2           # t2 = idx * 4  (byte offset for A arrays)
+
+    # ── lr = -expf(log_A_real[idx]) ───────────────────────────────────────────
+    add     t0, s3, t2
+    flw     fa0, 0(t0)
+    jal     ra, expf
+    la      t0, s4d_fp_n1
+    flw     ft0, 0(t0)
+    fmul.s  fs1, fa0, ft0       # fs1 = lr = -exp(log_A_real)
+
+    # ── li = A_imag[idx] ─────────────────────────────────────────────────────
+    add     t0, s4, t2
+    flw     fs2, 0(t0)          # fs2 = li
+
+    # ── dtAr = lr*dt,   dtAi = li*dt ─────────────────────────────────────────
+    fmul.s  ft0, fs1, fs0       # dtAr
+    fmul.s  fs5, fs2, fs0       # fs5 = dtAi  (save before function calls)
+
+    # ── exp(dtAr) ─────────────────────────────────────────────────────────────
+    fmv.s   fa0, ft0
+    jal     ra, expf
+    fmv.s   fs3, fa0            # fs3 = exp(dtAr)
+
+    # ── Abr = exp(dtAr) * cos(dtAi) ──────────────────────────────────────────
+    fmv.s   fa0, fs5
+    jal     ra, cosf_approx
+    fmul.s  fs4, fs3, fa0       # fs4 = Abr
+
+    # ── Abi = exp(dtAr) * sin(dtAi) ──────────────────────────────────────────
+    fmv.s   fa0, fs5
+    jal     ra, sinf_approx
+    fmul.s  fs8, fs3, fa0       # fs8 = Abi
+
+    # ── Cr, Ci from interleaved C array ──────────────────────────────────────
+    # byte offset = idx * 8  (2 floats per state: re then im)
+    slli    t2, t1, 3           # idx * 8
+    add     t2, s5, t2
+    flw     ft3, 0(t2)          # ft3 = Cr
+    flw     ft4, 4(t2)          # ft4 = Ci
+
+    # ── Am1r = Abr - 1,  Am1i = Abi ──────────────────────────────────────────
+    la      t0, fp_1_0
+    flw     ft5, 0(t0)
+    fsub.s  ft6, fs4, ft5       # ft6 = Am1r
+
+    # ── num_r = Cr*Am1r - Ci*Am1i ────────────────────────────────────────────
+    fmul.s  fa0, ft3, ft6
+    fmul.s  fa1, ft4, fs8
+    fsub.s  fa2, fa0, fa1       # fa2 = num_r
+
+    # ── num_i = Cr*Am1i + Ci*Am1r ────────────────────────────────────────────
+    fmul.s  fa0, ft3, fs8
+    fmul.s  fa1, ft4, ft6
+    fadd.s  fa3, fa0, fa1       # fa3 = num_i
+
+    # ── denom = lr^2 + li^2 ──────────────────────────────────────────────────
+    fmul.s  fa0, fs1, fs1
+    fmul.s  fa1, fs2, fs2
+    fadd.s  fa4, fa0, fa1       # fa4 = denom
+
+    # ── Cbr = (num_r*lr + num_i*li) / denom ──────────────────────────────────
+    fmul.s  fa0, fa2, fs1
+    fmul.s  fa1, fa3, fs2
+    fadd.s  ft0, fa0, fa1
+    fdiv.s  fs6, ft0, fa4       # fs6 = Cbr
+
+    # ── Cbi = (num_i*lr - num_r*li) / denom ──────────────────────────────────
+    fmul.s  fa0, fa3, fs1
+    fmul.s  fa1, fa2, fs2
+    fsub.s  ft0, fa0, fa1
+    fdiv.s  fs7, ft0, fa4       # fs7 = Cbi
+
+    # ── Atr = 1.0,  Ati = 0.0 ────────────────────────────────────────────────
+    la      t0, fp_1_0
+    flw     ft0, 0(t0)          # ft0 = Atr
+    fmv.w.x ft1, zero           # ft1 = Ati
+
+    li      s10, 0
+    mv      t2, s8              # t2 walks through kernel_h
+
+# ── kernel accumulation: kernel[t] += 2*Re(C_bar * A_bar^t) ──────────────────
+.Lt_loop:
+    li      t0, 4096
+    bge     s10, t0, .Lt_done
+
+    # Re(Cbar * At) = Cbr*Atr - Cbi*Ati
+    fmul.s  ft3, fs6, ft0
+    fmul.s  ft4, fs7, ft1
+    fsub.s  ft5, ft3, ft4
+    # * 2
+    la      t0, s4d_fp_2
+    flw     ft6, 0(t0)
+    fmul.s  ft5, ft5, ft6
+    # kernel[t] +=
+    flw     ft3, 0(t2)
+    fadd.s  ft3, ft3, ft5
+    fsw     ft3, 0(t2)
+
+    # At *= Abar  (complex multiply: nr = Atr*Abr - Ati*Abi, ni = Atr*Abi + Ati*Abr)
+    fmul.s  ft3, ft0, fs4       # Atr*Abr
+    fmul.s  ft4, ft1, fs8       # Ati*Abi
+    fsub.s  ft5, ft3, ft4       # new Atr
+    fmul.s  ft3, ft0, fs8       # Atr*Abi
+    fmul.s  ft4, ft1, fs4       # Ati*Abr
+    fadd.s  ft6, ft3, ft4       # new Ati
+    fmv.s   ft0, ft5
+    fmv.s   ft1, ft6
+
+    addi    t2,  t2,  4
+    addi    s10, s10, 1
+    j       .Lt_loop
+
+.Lt_done:
+    addi    s9, s9, 1
+    j       .Ln_loop
+
+.Ln_done:
+
+# =============================================================================
+# Causal convolution + skip:
+# for (t = 0; t < SEQ_LEN; t++)
+#     y[t*64+h] = D[h]*u[t*64+h] + sum_{j=0}^{t} K[t-j]*u[j*64+h]
+# =============================================================================
+
+    # D[h]
+    slli    t0, s7, 2
+    add     t0, s6, t0
+    flw     fs9, 0(t0)          # fs9 = D[h]
+
+    li      s10, 0              # t = 0
+
+.Lct_loop:
+    li      t0, 4096
+    bge     s10, t0, .Lct_done
+
+    # addr of in[t*64+h]
+    li      t0, 64
+    mul     t1, s10, t0
+    add     t1, t1, s7
+    slli    t1, t1, 2
+    add     t1, s0, t1
+
+    flw     ft0, 0(t1)
+    fmul.s  fa0, fs9, ft0       # acc = D[h] * u[t*64+h]
+
+    li      s11, 0              # j = 0
+
+.Lcj_loop:
+    bgt     s11, s10, .Lcj_done
+
+    # K[t-j]
+    sub     t0, s10, s11
+    slli    t0, t0, 2
+    add     t0, s8, t0
+    flw     ft1, 0(t0)          # K[t-j]
+
+    # u[j*64+h]
+    li      t0, 64
+    mul     t1, s11, t0
+    add     t1, t1, s7
+    slli    t1, t1, 2
+    add     t1, s0, t1
+    flw     ft2, 0(t1)          # u[j*64+h]
+
+    fmadd.s fa0, ft1, ft2, fa0  # acc += K[t-j]*u[j*64+h]
+
+    addi    s11, s11, 1
+    j       .Lcj_loop
+
+.Lcj_done:
+    # out[t*64+h] = acc
+    li      t0, 64
+    mul     t1, s10, t0
+    add     t1, t1, s7
+    slli    t1, t1, 2
+    add     t1, s1, t1
+    fsw     fa0, 0(t1)
+
+    addi    s10, s10, 1
+    j       .Lct_loop
+
+.Lct_done:
+    addi    s7, s7, 1
+    j       .Lh_loop
+
+.Lh_done:
+    # ── epilogue ──────────────────────────────────────────────────────────────
+    flw     fs9,  16(sp)
+    flw     fs8,  20(sp)
+    flw     fs7,  24(sp)
+    flw     fs6,  28(sp)
+    flw     fs5,  32(sp)
+    flw     fs4,  36(sp)
+    flw     fs3,  40(sp)
+    flw     fs2,  44(sp)
+    flw     fs1,  48(sp)
+    flw     fs0,  52(sp)
+    lw      s11,  56(sp)
+    lw      s10,  60(sp)
+    lw      s9,   64(sp)
+    lw      s8,   68(sp)
+    lw      s7,   72(sp)
+    lw      s6,   76(sp)
+    lw      s5,   80(sp)
+    lw      s4,   84(sp)
+    lw      s3,   88(sp)
+    lw      s2,   92(sp)
+    lw      s1,   96(sp)
+    lw      s0,  100(sp)
+    lw      ra,  104(sp)
+    addi    sp, sp, 108
+    ret
