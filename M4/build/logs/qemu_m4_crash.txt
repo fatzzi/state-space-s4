@@ -1,0 +1,24 @@
+vector version is not specified, use the default value v1.0
+----------------
+IN: 
+0x80000000:  71000137          lui                     sp,462848
+0x80000004:  ff010113          addi                    sp,sp,-16
+0x80000008:  f001d517          auipc                   a0,-65507               # 0x7001d008
+0x8000000c:  0b850513          addi                    a0,a0,184
+0x80000010:  f0021597          auipc                   a1,-65503               # 0x70021010
+0x80000014:  0b058593          addi                    a1,a1,176
+0x80000018:  3a4000ef          jal                     ra,932                  # 0x800003bc
+
+----------------
+IN: hilbert_scan_vec
+0x800003bc:  ff010113          addi                    sp,sp,-16
+0x800003c0:  00112623          sw                      ra,12(sp)
+0x800003c4:  00812423          sw                      s0,8(sp)
+0x800003c8:  00912223          sw                      s1,4(sp)
+0x800003cc:  00050413          mv                      s0,a0
+0x800003d0:  00058493          mv                      s1,a1
+0x800003d4:  f0019297          auipc                   t0,-65511               # 0x700193d4
+0x800003d8:  cec28293          addi                    t0,t0,-788
+0x800003dc:  00001337          lui                     t1,1
+0x800003e0:  010373d7          vsetvli                 t2,t1,e32,m1,tu,mu
+

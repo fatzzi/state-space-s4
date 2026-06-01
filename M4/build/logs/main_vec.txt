@@ -1,0 +1,70 @@
+jal 1
+  +rd 1:1
+  +imm  min:932 max:932
+    +hist  (16,    1k] 1
+  +machine 1
+lui 2
+  +rd 2:1 6:1
+  +imm  min:4096 max:1895825408
+    +hist  (1k,   64k] 1
+    +hist  > 64k       1
+  +machine 2
+sw 3
+  +rs1 1:1 8:1 9:1
+    +hist1 <= -64k     1
+    +hist1 0           2
+  +rs2 2:3
+    +hist2 > 64k       3
+  +imm  min:4 max:12
+    +hist  (2,     16] 3
+  +machine 3
+auipc 3
+  +rd 5:1 10:1 11:1
+  +imm  min:-268333056 max:-268300288
+    +hist  <= -64k     3
+  +machine 3
+addi 7
+  +rd 2:2 5:1 8:1 9:1 10:1 11:1
+  +rs1 2:2 5:1 10:2 11:2
+    +hist1 > 64k       7
+  +imm  min:-788 max:184
+    +hist  (-1k,  -16] 3
+    +hist  0           2
+    +hist  (16,    1k] 2
+  +machine 7
+
+Interrupts (incuding NMI): 0
+
+Non maskable interrupts: 0
+
+Exceptions: 65
+  + ILLEGAL_INST    : 65
+    + 0: 65
+
+PMP entry access count:
+  entry 0: 21
+  entry 1: 0
+  entry 2: 0
+  entry 3: 0
+  entry 4: 0
+  entry 5: 0
+  entry 6: 0
+  entry 7: 0
+  entry 8: 0
+  entry 9: 0
+  entry 10: 0
+  entry 11: 0
+  entry 12: 0
+  entry 13: 0
+  entry 14: 0
+  entry 15: 0
+PMP type count:
+  OFF:   21
+  TOR:   0
+  NA4:   0
+  NAPOT: 0
+
+Load-reserve dispatched: 0
+Load-reserve successful: 0
+Store-conditional dispatched: 0
+Store-conditional successful: 0
