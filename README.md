@@ -372,8 +372,7 @@ This fits within the 8–64 MB DRAM of common mid-range RISC-V SoCs.
 
 # Milestone 3 — RISC-V Assembly
 
-**Authors:** Fatima Kaleem, Zunaira Fahim, Nawail Khan, Adeen Khan
-**Institution:** SMCS, IBA
+
 
 ## Overview
 
@@ -661,7 +660,15 @@ vsetvli a2, t5, e32, m1, ta, ma   # compute vl dynamically
 | `main_vec.s` | 17 | 0% | Entry point driver |
 
 ---
-
+## Contributors
+ 
+| Name | Student ID |
+|------|-----------|
+| Fatima Kaleem | 31620 |
+| Zunaira Fahim | 31649 |
+| Nawail Khan | 30603 |
+| Adeen Khan | — |
+ 
 ---
 
 ## References
