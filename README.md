@@ -402,7 +402,48 @@ The primary goals of this stage are:
 No external dependencies are required beyond the standard C math library.
 
 ---
+## 📁 Repository Structure (M2 - State Space S4)
 
+```
+state-space-s4/m2/
+│
+├── Makefile # Build configuration
+│
+├── main.c # Main entry point (project execution)
+├── main2.c # Personal testing main file
+├── benchmark.c # Performance benchmarking utilities
+│
+├── nn.h # Shared header file (neural network utilities)
+│
+├── forward.c # Forward pass implementation
+├── fc_softmax.c # Fully connected + softmax layer
+├── gelu.c # GELU activation function
+├── hilbert.c # Hilbert transform / processing module
+├── s4d.c # S4D model implementation
+├── takelast.c # Utility: extract last elements / sequence handling
+├── uproject.c # Project-specific implementation file
+│
+├── weights.bin # Model weights (binary)
+│
+├── all_preds.npy # Model predictions (for evaluation)
+├── all_true.npy # Ground truth labels (for evaluation)
+│
+├── test_input.bin # Test input data
+├── test_image.bin # Image-based test input
+├── test_logits_ref.bin # Reference logits for validation
+├── test_probs_ref.bin # Reference probabilities for validation
+│
+├── test_gelu1_ref.bin # GELU validation data
+├── test_hilbert_ref.bin # Hilbert transform validation data
+├── test_s4d1_ref.bin # S4D model validation set 1
+├── test_s4d2_ref.bin # S4D model validation set 2
+├── test_takelast_ref.bin # Take-last operation validation data
+├── test_uproject_ref.bin # UProject validation data
+│
+└── (Generated Outputs)
+└── confusion matrix / evaluation artifacts
+```
+---
 ##  Design Decisions & Methodology
 
 To ensure the C implementation maps directly to bare-metal RISC-V edge processors, several architectural constraints were enforced.
