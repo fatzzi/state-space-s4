@@ -1,125 +1,79 @@
-# gelu.s
-# GELU activation - applied in-place over SEQ_LEN * D_MODEL = 262144 elements
-# Since RVV can't do tanh natively, we call a scalar tanh helper per element.
-# Vectorization here covers the multiplications around tanh, not tanh itself.
+# =============================================================================
+# Subroutine: gelu_forward
+# Purpose: Applies GELU activation in-place using pointer arithmetic.
+# =============================================================================
 
-# GELU(x) = 0.5 * x * (1 + tanh(0.7978845608 * (x + 0.044715 * x^3)))
-
-.section .data
-.align 4
-gelu_half:      .float 0.5
-gelu_one:       .float 1.0
-gelu_coeff:     .float 0.7978845608    # sqrt(2/pi)
-gelu_cubic:     .float 0.044715
-
-.section .bss
-.align 4
-gelu_buf:   .space 4096 * 64 * 4      # SEQ_LEN * D_MODEL floats
+#define STDOUT 0xd0580000
 
 .section .text
+.global gelu_forward
 
-# ─────────────────────────────────────────────────────────────────────
-# gelu_inplace_vec(float *x, int n)
-# a0 = ptr to array, a1 = n
-# Scalar loop — tanh has no RVV equivalent, so we compute element-wise
-# but keep the structure ready for any vectorizable parts
-# ─────────────────────────────────────────────────────────────────────
-.globl gelu_inplace_vec
-gelu_inplace_vec:
-    addi    sp, sp, -16
-    sw      ra, 12(sp)
-    sw      s0, 8(sp)
-    sw      s1, 4(sp)
+gelu_forward:
+    # --- prologue ---
+    addi    sp, sp, -32         # Reduced stack size 
+    sw      ra,  0(sp)
+    sw      s0,  4(sp)
+    sw      s1,  8(sp)
+    fsw     fs0, 12(sp)
+    fsw     fs1, 16(sp)
+    fsw     fs2, 20(sp)
+    fsw     fs3, 24(sp)
+    fsw     fs4, 28(sp)
 
-    mv      s0, a0              # s0 = x ptr
-    mv      s1, a1              # s1 = n
+    # --- pointer setup ---
+    mv      s0, a0              # s0 = current_ptr (&x[0])
+    slli    t0, a1, 2           # t0 = n * 4 bytes
+    add     s1, a0, t0          # s1 = end_ptr (&x[n])
 
-    flw     ft3, gelu_half, t0
-    flw     ft4, gelu_one, t0
-    flw     ft5, gelu_coeff, t0
-    flw     ft6, gelu_cubic, t0
+    # --- load constants once ---
+    lui     t0, %hi(gelu_const)
+    addi    t0, t0, %lo(gelu_const)
+    flw     fs1, 0(t0)          # fs1 = SQRT_2_OVER_PI
+    flw     fs2, 4(t0)          # fs2 = 0.044715
+    flw     fs3, 8(t0)          # fs3 = 0.5
+    flw     fs4, 12(t0)         # fs4 = 1.0
 
-.Lgelu_loop:
-    beqz    s1, .Lgelu_done
+gelu_loop:
+    bge     s0, s1, gelu_done   # if current_ptr >= end_ptr, exit loop
 
-    flw     fa0, 0(s0)          # v = x[i]
+    # --- load x[i] ---
+    flw     fs0, 0(s0)          # fs0 = *current_ptr
 
-    # compute v^3 = v * v * v
-    fmul.s  ft0, fa0, fa0       # v^2
-    fmul.s  ft0, ft0, fa0       # v^3
+    # --- math ---
+    fmul.s  ft0, fs0, fs0       # ft0 = x^2
+    fmul.s  ft1, ft0, fs0       # ft1 = x^3
 
-    # compute 0.044715 * v^3
-    fmul.s  ft0, ft0, ft6
+    fmadd.s ft2, fs2, ft1, fs0  # ft2 = x + 0.044715*x^3
+    fmul.s  fa0, fs1, ft2       # fa0 = SQRT_2_OVER_PI * (x + 0.044715*x^3)
 
-    # compute v + 0.044715 * v^3
-    fadd.s  ft0, fa0, ft0
+    call    tanhf               # fa0 = tanh(inner)
 
-    # compute 0.7978845608 * (v + 0.044715 * v^3)
-    fmul.s  fa0, ft0, ft5
+    fadd.s  ft0, fa0, fs4       # ft0 = 1 + tanh(inner)
+    fmul.s  ft0, fs0, ft0       # ft0 = x * (1 + tanh(inner))
+    fmul.s  ft0, fs3, ft0       # ft0 = 0.5 * x * (1 + tanh(inner))
 
-    # tanh(arg) — call C scalar tanh
-    call    tanhf               # fa0 = tanhf(fa0)
-
-    # 1 + tanh(...)
-    fadd.s  ft0, ft4, fa0
-
-    # reload x[i] (fa0 was clobbered by tanhf)
-    flw     fa0, 0(s0)
-
-    # 0.5 * x[i] * (1 + tanh(...))
-    fmul.s  ft0, fa0, ft0
-    fmul.s  ft0, ft3, ft0
-
-    # store back
-    fsw     ft0, 0(s0)
-
-    addi    s0, s0, 4
-    addi    s1, s1, -1
-    j       .Lgelu_loop
-
-.Lgelu_done:
-    lw      s1, 4(sp)
-    lw      s0, 8(sp)
-    lw      ra, 12(sp)
-    addi    sp, sp, 16
-    ret
-
-
-# ─────────────────────────────────────────────────────────────────────
-# test_gelu_vec(float *s4d_ref_buf, int n)
-# Caller loads s4d output into s4d_ref_buf, then calls this.
-# We apply gelu in-place and store result in gelu_buf for inspection.
-# a0 = input buffer (s4d output already loaded), a1 = n
-# ─────────────────────────────────────────────────────────────────────
-.globl test_gelu_vec
-test_gelu_vec:
-    addi    sp, sp, -16
-    sw      ra, 12(sp)
-
-    # copy input into gelu_buf first so we don't clobber caller's data
-    la      a2, gelu_buf
-    mv      t0, a1
-    mv      t1, a0
-    mv      t2, a2
-
-.Lgelu_copy:
-    beqz    t0, .Lgelu_copy_done
-    vsetvli t3, t0, e32, m1, ta, ma
-    vle32.v v0, (t1)
-    vse32.v v0, (t2)
-    slli    t4, t3, 2
-    add     t1, t1, t4
-    add     t2, t2, t4
-    sub     t0, t0, t3
-    j       .Lgelu_copy
-
-.Lgelu_copy_done:
-    # apply gelu in-place on gelu_buf
-    la      a0, gelu_buf
-    # a1 already has n
-    call    gelu_inplace_vec
-
-    lw      ra, 12(sp)
-    addi    sp, sp, 16
-    ret
+    # --- store and advance ---
+    fsw     ft0, 0(s0)          # *current_ptr = GELU(x)
+    addi    s0, s0, 4           # current_ptr += 4 bytes (advance to next float)
     
+    j       gelu_loop
+
+gelu_done:
+    # --- epilogue ---
+    lw      ra,  0(sp)
+    lw      s0,  4(sp)
+    lw      s1,  8(sp)
+    flw     fs0, 12(sp)
+    flw     fs1, 16(sp)
+    flw     fs2, 20(sp)
+    flw     fs3, 24(sp)
+    flw     fs4, 28(sp)
+    addi    sp, sp, 32
+    ret
+
+.data
+gelu_const:
+    .float  0.7978845608028654  # sqrt(2/pi)
+    .float  0.044715
+    .float  0.5
+    .float  1.0

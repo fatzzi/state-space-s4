@@ -18,45 +18,44 @@ _start:
     # ---------------------------------------------------------
     la      a0, hilbert_out_buf   # Input: from Hilbert
     la      a1, linear_out_buf    # Output: to Linear buffer
-    # [!] If your linear layer needs weights passed in a register, add it here:
+   
     # la    a2, linear_weights    
-     call    uproject_vec           # [!] Make sure this matches your label in linear_vec.s
+    call    uproject_vec           
 
     # ---------------------------------------------------------
     # LAYER 3: S4D (STATE SPACE MODEL)
     # ---------------------------------------------------------
     la      a0, linear_out_buf    # Input: from Linear
     la      a1, s4d_out_buf       # Output: to S4D buffer
-    # [!] Add weight/state pointers here if your function requires them
-    call    s4d_forward_vec               # [!] Make sure this matches your label in s4d_vec.s
+    call    s4d_forward_vec              
 
     # ---------------------------------------------------------
     # LAYER 4: GELU ACTIVATION
     # ---------------------------------------------------------
     la      a0, s4d_out_buf       # Input: from S4D
     la      a1, gelu_out_buf      # Output: to GELU buffer
-    call    gelu_inplace_vec       # [!] Make sure this matches your label in gelu.s
+    call   gelu_forward      
 
     # ---------------------------------------------------------
     # LAYER 5: TAKE LAST
     # ---------------------------------------------------------
     la      a0, gelu_out_buf      # Input: from GELU
     la      a1, takelast_out_buf  # Output: Single state vector
-     call    takelast_vec      # [!] Make sure this matches your label in takelast.s
+    call    takelast_vec      
 
     # ---------------------------------------------------------
     # LAYER 6: FULLY CONNECTED / SOFTMAX (PROBABILITIES)
     # ---------------------------------------------------------
     la      a0, takelast_out_buf  # Input: from Take Last
     la      a1, probs_out_buf     # Output: Final 10-class probabilities
-     call    fc_layer_vec          # [!] Make sure this matches your label in fc_softmax.s
+    call    fc_layer_vec          
 
     # ---------------------------------------------------------
     # OUTPUT DUMP: STREAM FINAL PREDICTIONS TO SIMULATOR
     # ---------------------------------------------------------
     # Instead of dumping 4096 values, we only dump the final 10 probabilities
     la      a1, probs_out_buf     # Pointer to final output
-    li      t0, 10                # Number of classes (adjust if not 10)
+    li      t0, 10                
 
 dump_loop:
     beqz    t0, dump_done
@@ -91,7 +90,7 @@ image_buffer:
     .space 16384                 # 4096 floats
 
     # Intermediate Memory Buffers
-    # [!] Adjust sizes below if your hidden dimension makes arrays larger/smaller!
+
     .globl hilbert_out_buf
 hilbert_out_buf:
     .space 16384                 

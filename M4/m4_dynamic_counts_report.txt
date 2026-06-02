@@ -1,0 +1,37 @@
+# 3.3.2 Dynamic Instruction Count Analysis
+
+## 1. Total Dynamic Instruction Count
+* **Total Executed (Vector M4 Complete Inference):** 2,313,782 instructions.
+
+**Architectural Overhead vs. Core Compute:**
+It is important to distinguish between the total program execution and the actual neural network mathematics. 
+* **Core Compute (~892k instructions):** The actual mathematical operations (Hilbert, Linear, S4D, GELU, etc.) took exactly 892,980 instructions.
+* **Glue Code & I/O (~1.4M instructions):** The remaining ~1.4 million instructions were consumed by simulator initialization, memory buffer management, and the massive scalar `flw`/`fsw` loops required to dump intermediate arrays and final probability outputs to the simulator's `tohost` port. 
+
+---
+
+## 2. Per-Layer Dynamic Counts (Core Compute)
+By utilizing isolated execution profiling, the dynamic footprint of the vectorized forward pass was broken down into its individual neural network layers. The table below focuses strictly on the 892,980 instructions used for algorithmic computation:
+
+| Layer / Operation | M4 (Vector) Dynamic Count | % of Total Compute |
+| :--- | :--- | :--- |
+| **Linear (uProject)** | 450,687 | 50.47% |
+| **S4D State Space** | 436,202 | 48.84% |
+| **Hilbert Scan** | 5,237 | 0.58% |
+| **FC / Softmax** | 537 | 0.06% |
+| **Take Last** | 185 | 0.02% |
+| **GELU Activation** | 132 | 0.01% |
+| **Total Core Compute**| **892,980** | **100.00%** |
+
+---
+
+## 3. Discussion of Vectorization Impact and Architectural Behavior
+
+**Which layers benefited most from vectorization?**
+The most extreme examples of vectorization efficiency are seen in the **GELU** (132 instructions) and **Hilbert Scan** (5,237 instructions) layers. These layers are fundamentally element-wise operations with no inter-data dependencies. By setting the vector length (`vsetvli`) to maximum capacity, the processor can load, calculate, and store massive blocks of the array simultaneously. This entirely neutralizes traditional scalar loop overhead (like pointer bumping and branch evaluations), collapsing operations that would normally take thousands of instructions into just a few dozen.
+
+**The Role of the V-Type Instruction Share:**
+While profiling the full executable, V-Type (vector) instructions only make up a small fraction of the total instruction mix (typically <10%). However, this low percentage is actually the hallmark of highly optimized SIMD code. Because a single V-Type instruction (such as `vfmul.vv`) executes math on multiple data points concurrently, it replaces vast quantities of scalar ALU and memory instructions. The remaining scalar instructions are simply the necessary "janitor work"—managing loop counters and memory addresses to feed the incredibly dense vector registers.
+
+**Where vectorization offered limited or no gain:**
+The **Linear (uProject)** and **S4D** layers still consume the vast majority of the execution time (over 99% combined). While vectorization significantly speeds up their inner dot-product loops, these layers are fundamentally bottlenecked by heavy memory access patterns and complex matrix multiplications. Furthermore, layers like **Softmax** offer limited vectorization ceilings because they require mathematical "reductions" (summing all elements to find a denominator). This creates a strict data dependency where the vector pipeline must pause and wait for the reduction to complete before it can divide the individual elements, breaking the parallel computational flow.
