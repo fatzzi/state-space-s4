@@ -402,7 +402,7 @@ The primary goals of this stage are:
 No external dependencies are required beyond the standard C math library.
 
 ---
-## 📁 Repository Structure (M2 - State Space S4)
+##  Repository Structure (M2 - State Space S4)
 
 ```
 state-space-s4/m2/
@@ -744,7 +744,7 @@ All intermediate activations are stored in statically allocated global buffers l
 
 ---
 
-## 🧠 Bare-Metal Design Decisions
+##  Bare-Metal Design Decisions
 
 To ensure compatibility with embedded RISC-V systems, several constraints were enforced throughout the implementation.
 
@@ -907,7 +907,7 @@ O(L^2)
 
 ---
 
-## 🧾 Weight Storage and Memory Layout
+##  Weight Storage and Memory Layout
 
 Model weights are stored as IEEE-754 single-precision values.
 
@@ -923,7 +923,7 @@ All access routines account for metadata headers stored alongside weight arrays.
 
 ---
 
-## 🛠️ Register Allocation Strategy
+##  Register Allocation Strategy
 
 The implementation strictly follows the RISC-V calling convention.
 
@@ -950,7 +950,7 @@ are stored in callee-saved registers to survive nested function calls.
 
 ---
 
-## 🧪 Verification and Testing
+##  Verification and Testing
 
 The assembly implementation was tested incrementally using layer-specific test harnesses and reference outputs generated from the Milestone 2 C implementation.
 
@@ -967,7 +967,7 @@ The assembly implementation should therefore be viewed as a functional translati
 
 ---
 
-## 📊 Performance Analysis
+##  Performance Analysis
 
 The instruction profile confirms the findings from Milestone 2.
 
@@ -1170,11 +1170,20 @@ Aggregated across all source modules (excluding data-only files):
 # Build
 make
 
-# Run with Whisper ISS
-whisper --config whisper_riscv.json <binary>
+# Run with make
+make run
 ```
+### Important Setup Note
 
-> **Known Issue:** The simulator (Whisper) may trigger "illegal instruction" traps during final memory dumps due to `ecall` exit executing into uninitialized `.bss` memory. This is a simulator quirk and does not affect inference correctness.
+Before building or running the project, you must update the file paths in the Makefile according to your local system setup.
+
+Make sure that:
+
+All include paths point to your personal repository directory
+Any dataset, binary files, or model weight paths inside the Makefile match your local structure
+The compiler is correctly referencing the m4/ (or current module) directory
+
+If the paths are not updated correctly, the build or execution may fail due to missing files.
 
 ---
 
