@@ -667,7 +667,7 @@ vsetvli a2, t5, e32, m1, ta, ma   # compute vl dynamically
 | Fatima Kaleem | 31620 |
 | Zunaira Fahim | 31649 |
 | Nawail Khan | 30603 |
-| Adeen Khan | — |
+| Adeen Khan | 31557 |
  
 ---
 
