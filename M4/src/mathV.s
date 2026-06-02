@@ -376,3 +376,4 @@ tanh_consts:
     .float  2.0
     .float  1.0
     .float  -1.0
+    

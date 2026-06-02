@@ -122,3 +122,4 @@ test_gelu_vec:
     lw      ra, 12(sp)
     addi    sp, sp, 16
     ret
+    

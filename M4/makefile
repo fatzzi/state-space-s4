@@ -9,13 +9,13 @@ OBJDUMP = $(RISCV_PREFIX)objdump
 ARCH_FLAGS = -march=rv32imfv -mabi=ilp32f
 
 # Linker settings
-LDSCRIPT = link.ld
+LDSCRIPT =veer/link.ld
 LDFLAGS = -T $(LDSCRIPT) -nostdlib -static
 
 # Simulator configuration
 WHISPER = /home/zonex/VeeR-ISS/build-Linux/whisper
-WHISPER_CFG = whisper_riscv.json
-WHISPER_FLAGS = --isa rv32imfv --tohost 0xd0580000 --configfile whisper_riscv.json --profileinst profile_vec.csv
+WHISPER_CFG = veer/whisper_riscv.json
+WHISPER_FLAGS = --isa rv32imfv --tohost 0xd0580000 --configfile $(WHISPER_CFG) --profileinst profile_vec.csv
 
 # Source files 
 SRCS = src/main_vec.s \
