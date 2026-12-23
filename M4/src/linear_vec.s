@@ -103,7 +103,7 @@ fc_outer_loop:
 fc_inner_loop:
     beqz    t3, fc_dot_done
 
-    vsetvli a2, t3, e32, m1, ta, ma
+    vsetvli a2, t3, e32, m1, tu, ma
     vle32.v v0, (t4)
     vle32.v v1, (t5)
     vfmacc.vv v2, v0, v1
@@ -116,10 +116,10 @@ fc_inner_loop:
 
 fc_dot_done:
     # reduce vector sum
+    li      t3, 64
     vsetvli a2, t3, e32, m1, ta, ma
-    vfmv.s.f v3, ft1            # init with 0
     fmv.w.x ft1, zero
-    vfmv.s.f v3, ft1
+    vfmv.s.f v3, ft1            # init with 0
     vfredusum.vs v3, v2, v3
     vfmv.f.s ft0, v3
 
